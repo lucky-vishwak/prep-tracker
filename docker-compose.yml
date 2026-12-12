@@ -1,0 +1,17 @@
+# Runs the full app locally: http://localhost:8080 (frontend) and http://localhost:8000 (API).
+# Uses Turso if TURSO_DATABASE_URL is set in backend/.env, otherwise a SQLite file in a volume.
+services:
+  api:
+    build: ./backend
+    env_file: ./backend/.env
+    environment:
+      DATABASE_URL: sqlite+aiosqlite:////data/prep.db
+      CORS_ORIGINS: http://localhost:8080,http://localhost:4200
+    ports: ["8000:8000"]
+    volumes: [dbdata:/data]
+  web:
+    build: ./frontend
+    ports: ["8080:80"]
+    depends_on: [api]
+volumes:
+  dbdata:
