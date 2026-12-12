@@ -1,11 +1,12 @@
-# Render Blueprint: New > Blueprint > pick this GitHub repo.
-# Both services redeploy automatically on every push to main.
+# Render Blueprint for the API: New > Blueprint > pick this GitHub repo.
+# Redeploys automatically on every push to main. The frontend is on Cloudflare Pages.
 services:
   - type: web
     name: prep-tracker-api
     runtime: docker
     rootDir: backend
     plan: free
+    region: singapore
     healthCheckPath: /api/health
     autoDeploy: true
     envVars:
@@ -15,21 +16,9 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: CORS_ORIGINS
+        sync: false
       - key: JWT_SECRET
         generateValue: true
       - key: ALLOW_DEV_LOGIN
         value: "false"
-      - key: CORS_ORIGINS
-        value: https://prep-tracker-web.onrender.com
-
-  - type: web
-    name: prep-tracker-web
-    runtime: static
-    rootDir: frontend
-    buildCommand: npm ci && npx ng build --configuration production
-    staticPublishPath: dist/frontend/browser
-    autoDeploy: true
-    routes:
-      - type: rewrite
-        source: /*
-        destination: /index.html

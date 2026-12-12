@@ -74,16 +74,26 @@ Put both values in `backend/.env` and restart the API. The tables are created on
 
 The browser gets a Google ID token, and the API verifies it (in a worker thread, so the event loop isn't blocked). The API then issues its own JWT, which the Angular interceptor sends on every request.
 
-## Deploy (GitHub → Render)
+## Deploy: API on Render, frontend on Cloudflare Pages
 
-1. Push this repo to GitHub. CI runs the backend tests and the production frontend build on every push and pull request.
-2. On Render, go to **New → Blueprint**, pick the repo, and it reads `render.yaml`. It creates `prep-tracker-api` (Docker) and `prep-tracker-web` (static).
-3. Fill in the secrets Render asks for: `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` and `GOOGLE_CLIENT_ID`. `JWT_SECRET` is generated for you.
-4. If Render gives your services different URLs, update `frontend/src/environments/environment.prod.ts` (`apiUrl`) and `CORS_ORIGINS` in `render.yaml`.
+**Backend (Render)**
+1. Push this repo to GitHub. CI runs the tests and the frontend build on every push.
+2. On Render, go to **New → Blueprint** and pick the repo. It reads `render.yaml` and creates `prep-tracker-api` (Docker).
+3. Enter `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `GOOGLE_CLIENT_ID` and `CORS_ORIGINS`. `CORS_ORIGINS` is your Pages URL, e.g. `https://prep-tracker.pages.dev`. `JWT_SECRET` is generated for you.
+4. Check that `https://<your-api>.onrender.com/api/health` returns `{"status":"ok"}`.
 
-After that, every push to `main` redeploys both services.
+**Frontend (Cloudflare Pages)**
+1. Go to **Workers & Pages → Create → Pages → Connect to Git** and pick the repo.
+2. Use these settings:
+   - Root directory: `frontend`
+   - Build command: `npm run build:cf`
+   - Output directory: `dist/frontend/browser`
+3. Add these environment variables: `API_URL` = your Render URL, and `NODE_VERSION` = `22`.
+4. Deploy. `public/_redirects` sends every route to `index.html`, so links like `/board` work on refresh.
 
-To run everything in containers instead: `docker compose up --build`. The frontend is then at http://localhost:8080. Note that the container build uses the production `apiUrl`, so point it at `http://localhost:8000` for a fully local stack.
+Finally, add the Pages URL to the **Authorized JavaScript origins** of your Google OAuth client.
+
+Render's free plan sleeps after 15 minutes idle, so the first request after a break takes about 30–50 seconds.
 
 ## API
 
