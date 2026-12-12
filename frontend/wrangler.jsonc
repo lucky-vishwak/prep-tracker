@@ -1,0 +1,12 @@
+// Cloudflare Workers static-assets config for the Angular build.
+// Build: npm run build:cf   Deploy: npx wrangler deploy
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "prep-tracker",
+  "compatibility_date": "2025-06-01",
+  "assets": {
+    "directory": "./dist/frontend/browser",
+    // Unknown paths like /board or /revision serve index.html so Angular routing works on refresh.
+    "not_found_handling": "single-page-application"
+  }
+}
