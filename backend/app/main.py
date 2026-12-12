@@ -5,18 +5,18 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 
 from .config import get_settings
-from .db import SessionLocal, create_tables, engine
-from .routers import auth, plans, work
+from .db import SessionLocal, engine, migrate
+from .routers import account, llm, plans, progress
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await create_tables()
+    await migrate()
     yield
     await engine.dispose()
 
 
-app = FastAPI(title="Prep Tracker API", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="Prep Tracker API", version="2.0.0", lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=get_settings().cors_list,
@@ -24,9 +24,8 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-app.include_router(auth.router)
-app.include_router(plans.router)
-app.include_router(work.router)
+for r in (account.router, llm.router, plans.router, progress.router):
+    app.include_router(r)
 
 
 @app.get("/api/health")

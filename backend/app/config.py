@@ -15,6 +15,9 @@ class Settings(BaseSettings):
 
     jwt_secret: str = "change-me"
     jwt_expire_minutes: int = 60 * 24 * 7
+    # Secret for encrypting LLM API keys at rest. Empty = JWT_SECRET is used.
+    # Set it separately so rotating JWT_SECRET doesn't make stored keys unreadable.
+    encryption_key: str = ""
 
     google_client_id: str = ""
     # Lets you sign in without Google while developing locally. Never enable in production.

@@ -20,5 +20,7 @@ services:
         sync: false
       - key: JWT_SECRET
         generateValue: true
+      - key: ENCRYPTION_KEY
+        generateValue: true
       - key: ALLOW_DEV_LOGIN
         value: "false"

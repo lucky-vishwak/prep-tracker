@@ -1,0 +1,311 @@
+{
+ "key": "genai-interview-prep",
+ "name": "GenAI / Applied AI interview prep",
+ "description": "Eight weeks of DSA (Striver A2Z) and AI (Karpathy, RAG, agents, LLMOps), with a 10-day leave block and spaced revision.",
+ "draft": {
+  "name": "GenAI / Applied AI interview prep",
+  "start": "2026-12-12",
+  "end": "2027-02-07",
+  "weekday_minutes": 150,
+  "weekend_minutes": 360,
+  "revision_weekdays": [
+   2,
+   6
+  ],
+  "tracks": [
+   {
+    "name": "DSA",
+    "color": "#2b59ff",
+    "target_hours": 150
+   },
+   {
+    "name": "AI",
+    "color": "#e0620b",
+    "target_hours": 90
+   },
+   {
+    "name": "Revision",
+    "color": "#0f8a68",
+    "target_hours": 35
+   }
+  ],
+  "custom_days": [
+   {
+    "label": "Leave break",
+    "start": "2026-12-25",
+    "end": "2027-01-03",
+    "minutes": 600
+   }
+  ],
+  "groups": [
+   {
+    "name": "AI phase 1: LLM fundamentals",
+    "track_index": 1,
+    "items": [
+     {
+      "title": "Karpathy Zero to Hero: makemore videos",
+      "src": "https://karpathy.ai/zero-to-hero.html",
+      "subs": [
+       {
+        "title": "Part 1: bigram model"
+       },
+       {
+        "title": "Part 2: MLP"
+       },
+       {
+        "title": "Part 3: activations, gradients, BatchNorm"
+       },
+       {
+        "title": "Part 4: backprop by hand"
+       },
+       {
+        "title": "Part 5: WaveNet"
+       }
+      ],
+      "due": "2026-12-17"
+     },
+     {
+      "title": "Karpathy: Let's build GPT from scratch",
+      "src": "https://karpathy.ai/zero-to-hero.html",
+      "due": "2026-12-20"
+     },
+     {
+      "title": "Karpathy: GPT tokenizer",
+      "src": "https://karpathy.ai/zero-to-hero.html",
+      "due": "2026-12-22"
+     },
+     {
+      "title": "Notes: transformers, attention, embeddings, sampling",
+      "due": "2026-12-23"
+     },
+     {
+      "title": "Notes: prompting and fine-tuning basics (LoRA)",
+      "due": "2026-12-24"
+     }
+    ]
+   },
+   {
+    "name": "DSA: Striver A2Z",
+    "track_index": 0,
+    "items": [
+     {
+      "title": "Arrays and hashing",
+      "src": "https://takeuforward.org/strivers-a2z-dsa-course",
+      "subs": [
+       {
+        "title": "Two sum",
+        "src": "https://leetcode.com/problems/two-sum/"
+       },
+       {
+        "title": "Kadane: maximum subarray",
+        "src": "https://leetcode.com/problems/maximum-subarray/"
+       },
+       {
+        "title": "Majority element",
+        "src": "https://leetcode.com/problems/majority-element/"
+       },
+       {
+        "title": "Longest consecutive sequence",
+        "src": "https://leetcode.com/problems/longest-consecutive-sequence/"
+       }
+      ],
+      "due": "2026-12-18"
+     },
+     {
+      "title": "Two pointers and sliding window",
+      "src": "https://takeuforward.org/strivers-a2z-dsa-course",
+      "subs": [
+       {
+        "title": "3Sum",
+        "src": "https://leetcode.com/problems/3sum/"
+       },
+       {
+        "title": "Container with most water",
+        "src": "https://leetcode.com/problems/container-with-most-water/"
+       },
+       {
+        "title": "Longest substring without repeating characters",
+        "src": "https://leetcode.com/problems/longest-substring-without-repeating-characters/"
+       },
+       {
+        "title": "Minimum window substring",
+        "src": "https://leetcode.com/problems/minimum-window-substring/"
+       }
+      ],
+      "due": "2026-12-24"
+     },
+     {
+      "title": "Binary search",
+      "src": "https://takeuforward.org/strivers-a2z-dsa-course",
+      "subs": [
+       {
+        "title": "Search insert position",
+        "src": "https://leetcode.com/problems/search-insert-position/"
+       },
+       {
+        "title": "Lower bound and upper bound"
+       },
+       {
+        "title": "First and last occurrence of a number"
+       },
+       {
+        "title": "Search in rotated sorted array",
+        "src": "https://leetcode.com/problems/search-in-rotated-sorted-array/",
+        "subs": [
+         {
+          "title": "Search in rotated sorted array II (duplicates)",
+          "src": "https://leetcode.com/problems/search-in-rotated-sorted-array-ii/"
+         },
+         {
+          "title": "How many times has the array been rotated"
+         }
+        ]
+       },
+       {
+        "title": "Minimum in rotated sorted array",
+        "src": "https://leetcode.com/problems/find-minimum-in-rotated-sorted-array/"
+       },
+       {
+        "title": "Square root using binary search"
+       },
+       {
+        "title": "Koko eating bananas",
+        "src": "https://leetcode.com/problems/koko-eating-bananas/"
+       },
+       {
+        "title": "Aggressive cows"
+       },
+       {
+        "title": "Median of two sorted arrays",
+        "src": "https://leetcode.com/problems/median-of-two-sorted-arrays/"
+       }
+      ],
+      "due": "2026-12-27"
+     },
+     {
+      "title": "Linked lists",
+      "due": "2026-12-29"
+     },
+     {
+      "title": "Stacks and queues",
+      "due": "2026-12-31"
+     },
+     {
+      "title": "Recursion and backtracking",
+      "due": "2027-01-03"
+     },
+     {
+      "title": "Trees and BST",
+      "due": "2027-01-12"
+     },
+     {
+      "title": "Heaps",
+      "due": "2027-01-17"
+     },
+     {
+      "title": "Graphs",
+      "due": "2027-01-25"
+     },
+     {
+      "title": "Dynamic programming",
+      "due": "2027-01-31"
+     },
+     {
+      "title": "Timed mixed sets, no new topics",
+      "due": "2027-02-07"
+     }
+    ]
+   },
+   {
+    "name": "AI phase 2: RAG and agents",
+    "track_index": 1,
+    "items": [
+     {
+      "title": "DeepLearning.AI short course: RAG",
+      "src": "https://www.deeplearning.ai/short-courses/",
+      "due": "2026-12-26"
+     },
+     {
+      "title": "DeepLearning.AI short course: evaluation",
+      "src": "https://www.deeplearning.ai/short-courses/",
+      "due": "2026-12-28"
+     },
+     {
+      "title": "DeepLearning.AI: agents and function calling",
+      "src": "https://www.deeplearning.ai/short-courses/",
+      "due": "2026-12-30"
+     },
+     {
+      "title": "Hugging Face Agents course: Unit 1 + quiz",
+      "src": "https://huggingface.co/learn/agents-course",
+      "due": "2027-01-01"
+     },
+     {
+      "title": "Notes: chunking, hybrid search, reranking, RAG eval",
+      "due": "2027-01-02"
+     },
+     {
+      "title": "Notes: tool calling, agent loops, memory, guardrails",
+      "due": "2027-01-03"
+     }
+    ]
+   },
+   {
+    "name": "AI phase 3: Production and system design",
+    "track_index": 1,
+    "items": [
+     {
+      "title": "Microsoft Generative AI for Beginners: responsible AI, security, LLM lifecycle",
+      "due": "2027-01-09"
+     },
+     {
+      "title": "Notes: LLMOps (latency, cost, caching, observability, evals)",
+      "due": "2027-01-13"
+     },
+     {
+      "title": "Notes: prompt injection and guardrails",
+      "due": "2027-01-15"
+     },
+     {
+      "title": "System design: customer support chatbot",
+      "due": "2027-01-18"
+     },
+     {
+      "title": "System design: document Q&A system",
+      "due": "2027-01-21"
+     },
+     {
+      "title": "Hugging Face Agents course: use-case assignment",
+      "due": "2027-01-24"
+     }
+    ]
+   },
+   {
+    "name": "AI phase 4: Capstone and mocks",
+    "track_index": 1,
+    "items": [
+     {
+      "title": "Hugging Face final unit: agent scoring 30%+ (completion certificate)",
+      "due": "2027-01-29"
+     },
+     {
+      "title": "Capstone: RAG agent with guardrails and evals on GitHub",
+      "due": "2027-02-03"
+     },
+     {
+      "title": "Mock interviews: AI concepts and GenAI system design",
+      "due": "2027-02-06"
+     },
+     {
+      "title": "Prepare work project stories",
+      "due": "2027-02-06"
+     },
+     {
+      "title": "Update resume with certificate and capstone",
+      "due": "2027-02-07"
+     }
+    ]
+   }
+  ]
+ }
+}

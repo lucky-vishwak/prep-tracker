@@ -1,35 +1,38 @@
 # Prep tracker
 
-A reusable tracker for interview prep, or for any goal you study towards. It has:
+A reusable tracker for interview prep, or for any goal you study towards.
 
-- **Dashboard:** a heatmap of every day in the plan, shaded by time logged against that day's target, plus progress for each track and a form to log a day.
-- **Plan board:** topics, courses and tasks grouped by phase, with due dates and overdue flags.
-- **Morning revision:** a spaced-repetition queue. Cards come back after 1, 3, 7, 14 and 30 days (you can change the gaps).
-- **Plans:** several plans per user, with tracks, daily targets and special periods such as leave, JSON import/export and starter templates.
+- **Dashboard:** the active plan's stats, a calendar of every day shaded by time logged against that day's target (custom days marked), track progress, a form to log any day, what's due soon and today's revision.
+- **Plan board:** groups → topics → up to three levels of sub-items, with source links, due dates and progress. Ticking a topic ticks all its sub-items; a topic ticks itself when all sub-items are done.
+- **Revision:** topics join on the first revision day after their due date, then return about 2, 4, 7 and 16 days later (5 passes, each shorter). The schedule is computed from the plan; you mark topics revised or start the next set early.
+- **Plans:** your plans and templates. A four-step drawer creates or edits a plan: dates and daily time with custom days, tracks, board items, and revision weekdays with a live schedule preview.
+- **Settings:** LLM configs (keys stored encrypted, only the last 4 shown), appearance (theme, density, week start, default plan, reminders) and profile.
 
 | Layer | Stack |
 |---|---|
-| Frontend | Angular 20 (standalone components, signals), Google Identity Services |
-| Backend | FastAPI, fully async (SQLAlchemy 2.0 async ORM), JWT sessions |
+| Frontend | Angular 20 (standalone components, signals, OnPush), Google Identity Services |
+| Backend | FastAPI, fully async (SQLAlchemy 2.0 async ORM), JWT sessions, Fernet-encrypted keys |
 | Database | Turso (libSQL). Local dev falls back to a SQLite file |
-| Deploy | GitHub Actions CI, Render Blueprint (API on Docker plus static site), Docker Compose |
+| Deploy | GitHub Actions CI, Render (API, Docker), Cloudflare Workers static assets (frontend) |
 
 ```
 prep-tracker/
-├── backend/            FastAPI app
-│   ├── app/
-│   │   ├── main.py         app, CORS, health
-│   │   ├── db.py           async engine (Turso via libSQL + aiosqlite)
-│   │   ├── models.py       users, plans, tracks, special_periods, items, day_logs, cards
-│   │   ├── auth.py         Google ID-token check + JWT
-│   │   ├── routers/        auth, plans (+summary/import/export), work (items, logs, cards)
-│   │   └── starter_plans/  JSON templates (GenAI interview prep)
-│   └── tests/
-├── frontend/           Angular app (login, dashboard, board, revision, plans)
-├── render.yaml         one-click deploy
-├── docker-compose.yml
+├── backend/app/
+│   ├── main.py, config.py, db.py (engine + schema migration), models.py, security.py, deps.py
+│   ├── schemas/     account, plans, revision, llm
+│   ├── services/    calendar, revision (scheduler), board, plans, llm_catalog
+│   ├── routers/     account, plans, progress, llm
+│   └── templates/   JSON plan templates
+├── frontend/src/app/
+│   ├── core/        api, auth, session, models, dates, plan-wizard service
+│   ├── shared/      side-drawer, data-table, template-strip, pass-label
+│   ├── layout/      shell (nav + profile menu)
+│   └── features/    login, dashboard, board, revision, plans (+ wizard), settings
+├── render.yaml
 └── .github/workflows/ci.yml
 ```
+
+> Upgrading from the first version: the API migrates the database to schema v2 on start, which drops the old tables. Existing plans, logs and cards are reset.
 
 ## Run locally
 
@@ -79,7 +82,7 @@ The browser gets a Google ID token, and the API verifies it (in a worker thread,
 **Backend (Render)**
 1. Push this repo to GitHub. CI runs the tests and the frontend build on every push.
 2. On Render, go to **New → Blueprint** and pick the repo. It reads `render.yaml` and creates `prep-tracker-api` (Docker).
-3. Enter `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `GOOGLE_CLIENT_ID` and `CORS_ORIGINS`. `CORS_ORIGINS` is your Pages URL, e.g. `https://prep-tracker.pages.dev`. `JWT_SECRET` is generated for you.
+3. Enter `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN`, `GOOGLE_CLIENT_ID` and `CORS_ORIGINS`. `CORS_ORIGINS` is your Pages URL, e.g. `https://prep-tracker.pages.dev`. `JWT_SECRET` and `ENCRYPTION_KEY` are generated for you (keep `ENCRYPTION_KEY` stable, or saved LLM keys can't be read).
 4. Check that `https://<your-api>.onrender.com/api/health` returns `{"status":"ok"}`.
 
 **Frontend (Cloudflare Pages)**
@@ -89,7 +92,7 @@ The browser gets a Google ID token, and the API verifies it (in a worker thread,
    - Build command: `npm run build:cf`
    - Output directory: `dist/frontend/browser`
 3. Add these environment variables: `API_URL` = your Render URL, and `NODE_VERSION` = `22`.
-4. Deploy. `public/_redirects` sends every route to `index.html`, so links like `/board` work on refresh.
+4. Deploy. `wrangler.jsonc` serves `index.html` for every route (single-page app), so links like `/board` work on refresh.
 
 Finally, add the Pages URL to the **Authorized JavaScript origins** of your Google OAuth client.
 
@@ -97,18 +100,17 @@ Render's free plan sleeps after 15 minutes idle, so the first request after a br
 
 ## API
 
-The interactive docs are at `/docs`. All routes need `Authorization: Bearer <jwt>` except the auth routes and `/api/health`.
+The interactive docs are at `/docs`. Everything except `/api/auth/*` and `/api/health` needs `Authorization: Bearer <jwt>`. Routes that depend on the date take the browser's `today`.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/api/auth/google` | Exchange a Google credential for a JWT |
-| GET | `/api/plans` · POST `/api/plans` | List or create plans |
-| GET/PUT/DELETE | `/api/plans/{id}` | Read, update (tracks keep their ids) or delete a plan |
-| GET | `/api/plans/{id}/summary?today=` | Heatmap, streak, hours, items, cards due |
-| POST | `/api/plans/starters/{key}?start=` | Create a plan from a template, shifted to a start date |
-| GET/POST | `/api/plans/{id}/export` · `/api/plans/import` | Export or import plan JSON |
-| GET/POST | `/api/plans/{id}/items` · PATCH/DELETE `/api/items/{id}` | Board items |
-| GET/PUT | `/api/plans/{id}/logs/{day}` | Minutes per track and a note for a day |
-| GET/POST | `/api/plans/{id}/cards` · POST `/api/cards/{id}/review` | Revision queue |
-
-Endpoints that depend on the date take the client's `today`, so "due today" follows your time zone and not the server's.
+| POST | `/api/auth/google` · `/api/auth/dev` · GET `/api/auth/config` | Sign in |
+| GET/DELETE | `/api/account` · PUT `/api/account/profile` · `/api/account/preferences` | Account, profile, settings |
+| GET | `/api/templates` · `/api/templates/{key}?start=` | Templates and a template as a draft |
+| POST | `/api/revision/preview` | Revision schedule for a draft |
+| GET/POST | `/api/plans` · GET `/api/plans/{id}/draft` · PUT/DELETE `/api/plans/{id}` | Plans |
+| POST | `/api/plans/{id}/activate` · `/api/plans/{id}/duplicate` | Switch or copy a plan |
+| GET | `/api/plans/{id}/dashboard` · `/board` · `/revision?early=` | Using a plan |
+| PATCH | `/api/items/{id}` · `/api/revision/{entry_id}` | Tick an item, mark a topic revised |
+| GET/PUT | `/api/plans/{id}/logs/{day}` | Minutes per track and a note |
+| GET | `/api/llm/providers` · GET/POST `/api/llm/configs` · PUT/DELETE `/api/llm/configs/{id}` | LLM configs |

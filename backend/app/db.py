@@ -76,8 +76,28 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def create_tables(eng=None) -> None:
+SCHEMA_VERSION = 2
+# Tables from schema v1 that v2 replaced or reshaped. v1 only ever held test data.
+_V1_TABLES = ["cards", "special_periods", "items", "tracks", "day_logs", "plans", "users"]
+
+
+async def migrate(eng=None) -> None:
+    """Bring the database to SCHEMA_VERSION, then create any missing tables."""
+    from sqlalchemy import text
+
     from . import models  # noqa: F401  register models
 
     async with (eng or engine).begin() as conn:
+        await conn.execute(text("CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)"))
+        version = (await conn.execute(text("SELECT MAX(version) FROM schema_meta"))).scalar()
+        if version is None:
+            has_v1 = (await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='cards'"))).first()
+            version = 1 if has_v1 else SCHEMA_VERSION
+        if version < 2:
+            await conn.execute(text("PRAGMA foreign_keys=OFF"))
+            for table in _V1_TABLES:
+                await conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
+            await conn.execute(text("PRAGMA foreign_keys=ON"))
         await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text("DELETE FROM schema_meta"))
+        await conn.execute(text("INSERT INTO schema_meta (version) VALUES (:v)"), {"v": SCHEMA_VERSION})

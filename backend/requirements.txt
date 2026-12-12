@@ -7,3 +7,4 @@ pydantic-settings==2.16.4
 PyJWT==2.15.1
 google-auth==2.63.5
 requests==2.34.2
+cryptography==51.0.1
