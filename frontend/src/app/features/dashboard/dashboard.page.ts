@@ -6,7 +6,7 @@ import { errorText } from '../../core/auth';
 import { fmt, hm, parse } from '../../core/dates';
 import { Dashboard, DueItem } from '../../core/models';
 import { Session } from '../../core/session';
-import { AppLoader } from '../../shared/loader';
+import { SectionLoader } from '../../shared/loader';
 import { DayLogCard } from './day-log';
 import { Heatmap } from './heatmap';
 import { Welcome } from './welcome';
@@ -16,7 +16,7 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
 @Component({
   selector: 'app-dashboard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, DecimalPipe, Heatmap, DayLogCard, Welcome, AppLoader],
+  imports: [RouterLink, DecimalPipe, Heatmap, DayLogCard, Welcome, SectionLoader],
   template: `
     @if (!session.activePlan()) {
       <app-welcome />
@@ -89,11 +89,12 @@ const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Frida
             </div>
           </div>
         </div>
-      } @else if (!error()) { <app-loader /> }
+      } @else if (!error()) { <div class="wrap"><app-section-loader class="loading" label="Loading your dashboard…" /></div> }
     }
   `,
   styles: `
     .top{margin-top:16px}
+    .loading{margin-top:32px}
     .hero{padding-block:28px 32px}
     .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:20px 32px}
     .head h1{font-size:40px;line-height:1.05}
