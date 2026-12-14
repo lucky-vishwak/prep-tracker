@@ -110,6 +110,8 @@ class Item(Base):
     # Stored on leaves; a parent counts as done when every child is done.
     done: Mapped[bool] = mapped_column(Boolean, default=False)
     position: Mapped[int] = mapped_column(Integer, default=0)
+    # Made by Create with AI and not edited since; the board shows an AI tag.
+    ai: Mapped[bool] = mapped_column(Boolean, default=False)
 
 
 class DayLog(Base):
@@ -148,3 +150,48 @@ class LlmConfig(Base):
     key_cipher: Mapped[str] = mapped_column(Text)
     key_last4: Mapped[str] = mapped_column(String(4))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class LlmStatus(Base):
+    """Last key test and today's usage for one LLM config."""
+
+    __tablename__ = "llm_status"
+    config_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("llm_configs.id", ondelete="CASCADE"), primary_key=True)
+    test_state: Mapped[str] = mapped_column(String(16), default="untested")  # untested | ok | limit | failed
+    test_note: Mapped[str] = mapped_column(String(300), default="")
+    tested_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    usage_period: Mapped[str] = mapped_column(String(10), default="")  # the provider day (or month) `used` counts
+    used: Mapped[int] = mapped_column(Integer, default=0)
+    limited_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str] = mapped_column(String(300), default="")
+    # The API model id found for this config on its last test (provider ids change; labels don't).
+    resolved_model: Mapped[str] = mapped_column(String(200), default="")
+
+
+class LlmRouting(Base):
+    """Per-user model routing for each AI job. Missing jobs use the default routing."""
+
+    __tablename__ = "llm_routing"
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), primary_key=True)
+    flows: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)
+
+
+class AiRun(Base):
+    """One Create with AI run: what was asked, each step it took, what it read and the draft it made."""
+
+    __tablename__ = "ai_runs"
+    id: Mapped[uuid.UUID] = pk()
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    # running | waiting | review | error | scheduled | stopped | done
+    status: Mapped[str] = mapped_column(String(12), default="running")
+    input: Mapped[dict] = mapped_column(JSON, default=dict)
+    trace: Mapped[list] = mapped_column(JSON, default=list)
+    sources: Mapped[dict] = mapped_column(JSON, default=dict)  # url -> what was read, reused by refine and resume
+    facts: Mapped[dict] = mapped_column(JSON, default=dict)
+    result: Mapped[dict] = mapped_column(JSON, default=dict)
+    failure: Mapped[dict] = mapped_column(JSON, default=dict)
+    requests: Mapped[int] = mapped_column(Integer, default=0)
+    resume_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now, onupdate=now)

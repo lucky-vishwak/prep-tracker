@@ -54,6 +54,16 @@ const PREVIEWS = [
               <button type="button" class="btn out" (click)="wizard.open({ mode: 'blank' })">Start blank</button>
             </div>
           </article>
+          <article class="tc">
+            <div class="ai-strip" aria-hidden="true"><span style="width:82%;opacity:.8"></span><span style="width:64%"></span><span style="width:74%"></span><span class="hot" style="width:40%"></span></div>
+            <div class="body">
+              <h2>Describe it, and AI drafts it</h2>
+              <p class="muted">Write your goal, time and course links in your own words. An agent reads the links and fills in all four steps for you to check.</p>
+              <button type="button" class="btn out" (click)="wizard.open({ mode: 'blank', tab: 'ai' })">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z"/></svg>Create with AI
+              </button>
+            </div>
+          </article>
         </div>
         @if (error()) { <p class="alert">{{ error() }}</p> }
       </div>
@@ -77,7 +87,10 @@ const PREVIEWS = [
     .intro{max-width:720px}
     .intro h1{font-size:40px;line-height:1.05}
     .intro .lead{margin-top:10px;font-size:16px}
-    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:16px;margin-top:28px}
+    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:16px;margin-top:28px}
+    .ai-strip{background:#0e1012;padding:18px 20px;display:flex;flex-direction:column;gap:7px}
+    .ai-strip span{height:8px;border-radius:3px;background:#fff;opacity:.45}
+    .ai-strip span.hot{background:var(--red);opacity:1}
     .tc{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
     .tc.rec{border:2px solid var(--ink)}
     .body{padding:20px 22px;display:flex;flex-direction:column;gap:10px;flex:1}

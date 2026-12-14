@@ -3,10 +3,12 @@ import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { AppearanceSettings } from './appearance';
 import { LlmConfigs } from './llm-configs';
+import { ModelRouting } from './model-routing';
 import { ProfileSettings } from './profile';
 
 const SECTIONS = [
   { key: 'llm', label: 'LLM configs', icon: 'M9 3v3M15 3v3M9 18v3M15 18v3M3 9h3M3 15h3M18 9h3M18 15h3M6 6h12v12H6z' },
+  { key: 'routing', label: 'Model routing', icon: 'M6 3v6M6 15v6M18 9v6M6 9a3 3 0 1 0 0 6M18 9a3 3 0 1 1 0-6M18 15a3 3 0 1 0 0 6M6 12h12' },
   { key: 'appearance', label: 'Appearance', icon: 'M12 3a9 9 0 1 0 0 18c1 0 1.5-.8 1.5-1.6 0-1.1-.9-1.4-.9-2.4 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5c0-4.1-4-7.5-9-7.5z' },
   { key: 'profile', label: 'Profile', icon: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21a8 8 0 0 1 16 0' },
 ];
@@ -14,7 +16,7 @@ const SECTIONS = [
 @Component({
   selector: 'app-settings',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, LlmConfigs, AppearanceSettings, ProfileSettings],
+  imports: [RouterLink, LlmConfigs, ModelRouting, AppearanceSettings, ProfileSettings],
   template: `
     <main class="wrap page">
       <h1>Settings</h1>
@@ -25,11 +27,13 @@ const SECTIONS = [
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path [attr.d]="s.icon"/></svg>
               <span class="l">{{ s.label }}</span>
               @if (s.key === 'llm' && llmCount() !== null) { <span class="n">{{ llmCount() }}</span> }
+              @if (s.key === 'routing') { <span class="n">4 jobs</span> }
             </a>
           }
         </nav>
         <section class="content">
           @switch (current()) {
+            @case ('routing') { <app-model-routing /> }
             @case ('appearance') { <app-appearance-settings /> }
             @case ('profile') { <app-profile-settings /> }
             @default { <app-llm-configs (count)="llmCount.set($event)" /> }

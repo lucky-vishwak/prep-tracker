@@ -211,7 +211,7 @@ async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> Non
             pos = positions[(gid, parent)] = positions.get((gid, parent), -1) + 1
             rows.append(dict(id=iid, plan_id=plan.id, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
                              due=d.due if depth == 0 else None, done=old_done.get(d.id, False) if not d.subs else False,
-                             position=pos))
+                             position=pos, ai=d.ai))
             nxt += [(s, gid, iid) for s in d.subs]
         await _insert_rows(session, Item, rows)
         level, depth = nxt, depth + 1
@@ -228,7 +228,7 @@ async def to_draft(session: AsyncSession, plan: Plan) -> PlanDraft:
     index = {t.id: i for i, t in enumerate(plan.tracks)}
 
     def conv(n: Node) -> ItemDraft:
-        return ItemDraft(id=n.item.id, title=n.item.title, src=n.item.src, due=n.item.due, subs=[conv(c) for c in n.children])
+        return ItemDraft(id=n.item.id, title=n.item.title, src=n.item.src, due=n.item.due, ai=n.item.ai, subs=[conv(c) for c in n.children])
 
     return PlanDraft(
         name=plan.name, start=plan.start, end=plan.end, weekday_minutes=plan.weekday_minutes, weekend_minutes=plan.weekend_minutes,

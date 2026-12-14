@@ -11,7 +11,7 @@ import { BoardNode } from '../../core/models';
     @let n = node();
     <label class="bs" [class.done]="n.done">
       <input type="checkbox" [checked]="n.done" (change)="toggle.emit({ id: n.id, done: !n.done })">
-      <span class="t"><span class="tt">{{ n.title }}</span>
+      <span class="t"><span class="tt">{{ n.title }}</span>@if (n.ai) { <span class="ai" title="Made by Create with AI. Edit it in the plan to drop this tag.">AI</span> }
         @if (n.src) { <a class="src" [href]="n.src" target="_blank" rel="noopener" [attr.aria-label]="'Open source for ' + n.title">{{ host(n.src) }} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a> }
       </span>
       @if (n.subs_total) { <span class="cnt">{{ n.subs_done }}/{{ n.subs_total }}</span> }
@@ -27,6 +27,7 @@ import { BoardNode } from '../../core/models';
     .bs{display:flex;align-items:center;gap:10px;min-height:40px;font-size:14px;cursor:pointer}
     .bs input{width:18px;height:18px}
     .t{flex:1;min-width:0}
+    .ai{display:inline-block;margin-left:8px;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:16px;padding:0 6px;border-radius:8px;border:1px solid var(--line);color:var(--mute);vertical-align:2px}
     .done{color:var(--faint)}
     .done .tt{text-decoration:line-through}
     .cnt{font-size:12px;color:var(--mute)}
@@ -50,7 +51,7 @@ export class BoardSub {
     @let n = node();
     <div class="r">
       <input type="checkbox" [checked]="n.done" [attr.aria-label]="'Mark ' + n.title + ' done'" (change)="toggle.emit({ id: n.id, done: !n.done })">
-      <span class="t"><span [class.done]="n.done">{{ n.title }}</span>
+      <span class="t"><span [class.done]="n.done">{{ n.title }}</span>@if (n.ai) { <span class="ai" title="Made by Create with AI. Edit it in the plan to drop this tag.">AI</span> }
         @if (n.src) { <a class="src" [href]="n.src" target="_blank" rel="noopener" [attr.aria-label]="'Open source for ' + n.title">{{ host(n.src) }} <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-9 9"/><path d="M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/></svg></a> }
       </span>
       <span class="meta">
@@ -72,6 +73,7 @@ export class BoardSub {
   `,
   styles: `
     :host{display:block}
+    .ai{display:inline-block;margin-left:8px;font-size:10px;font-weight:700;letter-spacing:.04em;line-height:16px;padding:0 6px;border-radius:8px;border:1px solid var(--line);color:var(--mute);vertical-align:2px}
     .r{display:grid;grid-template-columns:24px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 0}
     .done{color:var(--faint);text-decoration:line-through}
     .meta{display:flex;align-items:center;gap:12px}

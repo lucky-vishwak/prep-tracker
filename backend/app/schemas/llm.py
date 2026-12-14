@@ -22,3 +22,45 @@ class LlmOut(BaseModel):
     key_last4: str
     limit: str
     created_at: datetime
+
+
+class LlmState(BaseModel):
+    state: str  # untested | testing | ok | limit | failed
+    note: str
+    tested_at: datetime | None
+
+
+class LlmUsage(BaseModel):
+    used: int
+    limit: int
+    per: str  # "today" | "this month"
+    rpm: int
+    reset: datetime
+    out_until: datetime | None
+
+
+class LlmOutFull(LlmOut):
+    display: str
+    color: str
+    kind: str  # chat | rerank
+    ctx: int
+    speed: str
+    status: LlmState
+    usage: LlmUsage
+
+
+class FlowNode(BaseModel):
+    config_id: str
+    conds: dict[str, bool] = Field(default_factory=dict)
+    share: int = 50
+
+
+class Flow(BaseModel):
+    strategy: str = "order"
+    final: str = "pause"
+    threshold: str = "32"
+    lanes: list[list[FlowNode]] = Field(default_factory=lambda: [[]])
+
+
+class RoutingIn(BaseModel):
+    flows: dict[str, Flow]

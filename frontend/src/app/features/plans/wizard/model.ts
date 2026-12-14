@@ -11,6 +11,8 @@ const key = () => ++seq;
 /** Wizard-side copy of the draft: every row has a stable key and an on/off checkbox. */
 export interface WItem {
   key: number; id: string | null; on: boolean; open: boolean; title: string; src: string; due: string; subs: WItem[];
+  /** Made by Create with AI and not edited since. */
+  ai?: boolean;
   /** Editor-only state: source row open, add-sub-item row open, and its draft title. */
   srcOpen?: boolean; addOpen?: boolean; draft?: string;
 }
@@ -23,7 +25,7 @@ export interface WPlan {
 }
 
 const toItem = (i: ItemDraft): WItem => ({
-  key: key(), id: i.id ?? null, on: true, open: false, title: i.title, src: i.src ?? '', due: i.due ?? '', subs: i.subs.map(toItem),
+  key: key(), id: i.id ?? null, on: true, open: false, title: i.title, src: i.src ?? '', due: i.due ?? '', ai: !!i.ai, subs: i.subs.map(toItem),
 });
 
 export function fromDraft(d: PlanDraft): WPlan {
@@ -54,7 +56,7 @@ export const newGroup = (name: string, track: number | null): WGroup => ({ key: 
 export const newItem = (title = '', due = ''): WItem => ({ key: key(), id: null, on: true, open: false, title, src: '', due, subs: [] });
 
 const itemOut = (i: WItem): ItemDraft => ({
-  id: i.id, title: i.title.trim(), src: i.src.trim(), due: i.due || null, subs: i.subs.filter(s => s.on).map(itemOut),
+  id: i.id, title: i.title.trim(), src: i.src.trim(), due: i.due || null, ai: !!i.ai, subs: i.subs.filter(s => s.on).map(itemOut),
 });
 
 /** The draft the API takes. Unchecked groups, items and sub-items are left out. */

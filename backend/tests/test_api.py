@@ -154,5 +154,5 @@ async def test_migrates_v1_database():
     async with engine.connect() as conn:
         names = {r[0] for r in await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
         assert "cards" not in names and {"items", "revision_entries", "llm_configs"} <= names
-        assert (await conn.execute(text("SELECT version FROM schema_meta"))).scalar() == 2
+        assert (await conn.execute(text("SELECT version FROM schema_meta"))).scalar() == 3
     await engine.dispose()  # close the driver's worker threads so the test run can exit

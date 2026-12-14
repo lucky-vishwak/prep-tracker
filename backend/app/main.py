@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -6,13 +7,19 @@ from sqlalchemy import text
 
 from .config import get_settings
 from .db import SessionLocal, engine, migrate
-from .routers import account, llm, plans, progress
+from .routers import account, ai, llm, plans, progress
+from .services import ai_planner
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await migrate()
+    await ai_planner.recover()
+    stop = asyncio.Event()
+    ticker = asyncio.create_task(ai_planner.scheduler(stop))
     yield
+    stop.set()
+    await ticker
     await engine.dispose()
 
 
@@ -24,7 +31,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
-for r in (account.router, llm.router, plans.router, progress.router):
+for r in (account.router, ai.router, llm.router, plans.router, progress.router):
     app.include_router(r)
 
 

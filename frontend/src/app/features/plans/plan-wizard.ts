@@ -4,13 +4,15 @@ import { Router } from '@angular/router';
 import { Api } from '../../core/api';
 import { errorText } from '../../core/auth';
 import { ISO_DAYS, fmt, fmtDay, hm, ymd } from '../../core/dates';
-import { Schedule } from '../../core/models';
+import { PlanDraft, Schedule } from '../../core/models';
+import { AiRunService } from '../../core/ai-run.service';
 import { PlanWizardService, WizardRequest } from '../../core/plan-wizard.service';
 import { Session } from '../../core/session';
 import { SideDrawer } from '../../shared/side-drawer';
 import { SavingDots, SectionLoader, SkeletonRows } from '../../shared/loader';
 import { passLabel } from '../../shared/pass-label';
 import { ItemEditor } from './wizard/item-editor';
+import { AiPlanner } from './ai/ai-planner';
 import { GapFix, gapFixes } from './wizard/time-gap';
 import {
   WGroup, WItem, WPlan, availableMinutes, blankPlan, countItems, fromDraft, newCustom, newGroup, newItem, newTrack, planDays, stepError, toDraft,
@@ -22,10 +24,22 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
 @Component({
   selector: 'app-plan-wizard',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, SideDrawer, ItemEditor, SectionLoader, SkeletonRows, SavingDots],
+  imports: [FormsModule, SideDrawer, ItemEditor, SectionLoader, SkeletonRows, SavingDots, AiPlanner],
   template: `
-    <app-side-drawer size="half" [title]="title()" (closed)="close()">
-      <ol drawer-head class="steps">
+    <app-side-drawer size="half" [title]="title()" [subtitle]="subtitle()" (closed)="close()">
+      <div drawer-head>
+      @if (!editing()) {
+        <div class="tabs" role="tablist" aria-label="How to build the plan">
+          <button type="button" role="tab" [attr.aria-selected]="tab() === 'manual'" (click)="tab.set('manual')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/></svg>Fill in the steps
+          </button>
+          <button type="button" role="tab" [attr.aria-selected]="tab() === 'ai'" (click)="tab.set('ai')">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z"/></svg>Create with AI<span class="new">New</span>
+          </button>
+        </div>
+      }
+      @if (tab() === 'manual') {
+      <ol class="steps">
         @for (s of steps; track $index) {
           <li [class.on]="step() === $index" [class.past]="step() > $index">
             <button type="button" [disabled]="!plan() || !canJump($index)" [attr.aria-current]="step() === $index ? 'step' : null" (click)="go($index)">
@@ -35,7 +49,20 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
           </li>
         }
       </ol>
+      }
+      </div>
 
+      @if (tab() === 'ai') {
+        <app-ai-planner [creating]="busy()" (cancel)="close()" (background)="toBackground()" (leave)="toBackground()"
+                        (review)="fromAi($event.draft, $event.step)" (create)="createFromAi($event)" (manual)="manualFromAi($event)" />
+      } @else {
+      @if (aiDraft()) {
+        <div class="aid" role="note">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2.5l2 5.5 5.5 2-5.5 2-2 5.5-2-5.5-5.5-2 5.5-2z"/></svg>
+          <span class="aid-t">Drafted by AI from your description{{ aiSources() ? ' and ' + aiSources() + ' source' + (aiSources() === 1 ? '' : 's') : '' }}. Topics it added show an <b>AI</b> tag until you change them.</span>
+          <button type="button" class="aid-b" (click)="tab.set('ai')">Back to the AI draft</button>
+        </div>
+      }
       @if (plan(); as p) {
         @switch (step()) {
           @case (0) {
@@ -238,7 +265,9 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
         <app-section-loader class="bare" [label]="request().mode === 'edit' ? 'Loading your plan' : request().mode === 'template' ? 'Loading the template' : 'Setting up'" />
       }
       @if (loadError()) { <p class="alert">{{ loadError() }}</p> }
+      }
 
+      @if (tab() === 'manual') {
       <div drawer-footer class="foot">
         @if (error()) { <p class="alert">{{ error() }}</p> }
         <div class="fb">
@@ -255,9 +284,18 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
           </span>
         </div>
       </div>
+      }
     </app-side-drawer>
   `,
   styles: `
+    .tabs{display:inline-flex;gap:4px;margin-top:14px;padding:4px;border-radius:10px;background:var(--panel2)}
+    .tabs button{display:inline-flex;align-items:center;gap:8px;height:38px;padding:0 14px;border:0;border-radius:7px;background:transparent;color:var(--mute);font-size:14px;font-weight:600;cursor:pointer}
+    .tabs button[aria-selected=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(14,16,18,.18)}
+    .new{font-size:11px;font-weight:700;color:#fff;background:var(--red);border-radius:8px;padding:0 7px;line-height:18px}
+    .aid{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font-size:13px;background:#0e1012;color:#fff;border-radius:10px;padding:10px 14px;margin-bottom:18px}
+    .aid-t{flex:1;min-width:200px}
+    .aid-b{height:32px;padding:0 12px;border:1px solid #69727b;border-radius:6px;background:transparent;color:#fff;font:inherit;font-size:13px;cursor:pointer}
+    .aid-b:hover{background:rgba(255,255,255,.08)}
     .steps{list-style:none;margin:18px 0 0;padding:0;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
     .steps button{width:100%;display:flex;align-items:center;gap:10px;padding:0 0 14px;border:0;border-bottom:3px solid var(--line2);background:none;text-align:left;cursor:pointer;color:var(--ink)}
     .steps button:disabled{cursor:default}
@@ -379,6 +417,13 @@ export class PlanWizard implements OnInit, OnDestroy {
 
   readonly editing = computed(() => this.request().mode === 'edit');
   readonly title = computed(() => (this.editing() ? 'Edit plan' : 'New plan'));
+  readonly tab = signal<'manual' | 'ai'>('manual');
+  readonly aiDraft = signal(false);
+  private aiRun = inject(AiRunService);
+  readonly aiSources = computed(() => (this.aiRun.run()?.result?.sources ?? []).filter(x => x.level !== 'fail').length);
+  readonly subtitle = computed(() => this.editing() ? (this.plan()?.name ?? '')
+    : this.tab() === 'ai' ? 'Describe it in your words. An agent reads your links and drafts all four steps.'
+    : 'Four short steps. You can change everything later.');
   readonly footNote = computed(() => {
     if (this.step() < 3) return `Step ${this.step() + 1} of 4 · ${STEPS[this.step()]}`;
     const c = this.counts();
@@ -412,6 +457,7 @@ export class PlanWizard implements OnInit, OnDestroy {
 
   async ngOnInit() {
     const r = this.request();
+    if (r.tab === 'ai' && r.mode !== 'edit') this.tab.set('ai');
     try {
       if (r.mode === 'edit' && r.planId) this.plan.set(fromDraft(await this.api.planDraft(r.planId)));
       else if (r.mode === 'template' && r.templateKey) this.plan.set(fromDraft(await this.api.template(r.templateKey, ymd())));
@@ -532,10 +578,40 @@ export class PlanWizard implements OnInit, OnDestroy {
       if (r.mode === 'edit' && r.planId) await this.api.updatePlan(r.planId, toDraft(p));
       else await this.api.createPlan(toDraft(p));
       await this.session.reloadPlans();
+      if (this.aiDraft()) await this.aiRun.done();
       this.close();
       if (r.mode !== 'edit') this.router.navigate(['/dashboard']);
     } catch (e) { this.error.set(errorText(e)); } finally { this.busy.set(false); }
   }
 
   close() { this.wizard.close(); }
+
+  /** Close the drawer; the AI run keeps going and the shell shows its progress. */
+  toBackground() {
+    if (this.aiRun.run()) this.aiRun.background.set(true);
+    this.close();
+  }
+
+  /** Open an AI draft in the four steps, at the step that needs a look. */
+  fromAi(draft: PlanDraft, step = 0) {
+    this.plan.set(fromDraft(draft));
+    this.aiDraft.set(true);
+    this.error.set('');
+    this.tab.set('manual');
+    this.step.set(step);
+    this.version.update(v => v + 1);
+    if (step === 3) this.schedulePreview(0);
+  }
+
+  manualFromAi(draft: PlanDraft | null) {
+    if (draft) this.fromAi(draft);
+    else this.tab.set('manual');
+  }
+
+  async createFromAi(draft: PlanDraft) {
+    this.plan.set(fromDraft(draft));
+    this.aiDraft.set(true);
+    await this.save();
+    if (this.error()) this.tab.set('manual');
+  }
 }

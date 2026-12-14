@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { filter } from 'rxjs';
 import { Auth, errorText } from '../core/auth';
 import { PlanWizardService } from '../core/plan-wizard.service';
+import { AiRunService } from '../core/ai-run.service';
 import { Session } from '../core/session';
 import { PlanWizard } from '../features/plans/plan-wizard';
 import { AppLoader } from '../shared/loader';
@@ -33,6 +34,11 @@ import { AppLoader } from '../shared/loader';
           </a>
           <a routerLink="/plans" routerLinkActive="on">Plans</a>
         </nav>
+        @if (aiChip(); as c) {
+          <button type="button" class="ai-chip" [class]="c.state" (click)="openAi()">
+            <span class="sq" aria-hidden="true"></span>{{ c.text }}
+          </button>
+        }
         <div class="me">
           <button type="button" class="avatar" aria-label="Account menu" [attr.aria-expanded]="menuOpen()" (click)="menuOpen.set(!menuOpen())">
             @if (session.account()?.picture) { <img [src]="session.account()!.picture" alt="" referrerpolicy="no-referrer"> } @else { {{ session.initials() }} }
@@ -56,6 +62,16 @@ import { AppLoader } from '../shared/loader';
     @if (wizard.request(); as req) { <app-plan-wizard [request]="req" /> }
   `,
   styles: `
+    .ai-chip{display:inline-flex;align-items:center;gap:8px;height:36px;padding:0 14px;margin-left:auto;margin-right:10px;border:1px solid var(--ink);border-radius:18px;background:var(--surface);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap}
+    .ai-chip + .me{margin-left:0}
+    .ai-chip .sq{width:10px;height:10px;border-radius:2px;background:var(--ok)}
+    .ai-chip.running .sq{background:var(--red);animation:ai-beat 1.1s ease-in-out infinite}
+    .ai-chip.waiting{border-color:var(--red)}
+    .ai-chip.waiting .sq,.ai-chip.error .sq{background:var(--red)}
+    .ai-chip.scheduled .sq{background:#d98a00}
+    @keyframes ai-beat{0%,100%{transform:scale(1) rotate(0)}45%{transform:scale(1.2) rotate(45deg)}}
+    @media(prefers-reduced-motion:reduce){.ai-chip .sq{animation:none!important}}
+    @media(max-width:700px){.ai-chip{order:2;margin-left:0}}
     .nav{background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:30}
     .bar-in{display:flex;flex-wrap:wrap;align-items:center;gap:12px 28px;padding-block:12px}
     .brand{display:flex;align-items:center;gap:10px;text-decoration:none;font:700 19px var(--display);letter-spacing:-.02em}
@@ -86,6 +102,7 @@ import { AppLoader } from '../shared/loader';
 export class Shell implements OnInit {
   readonly session = inject(Session);
   readonly wizard = inject(PlanWizardService);
+  readonly ai = inject(AiRunService);
   private auth = inject(Auth);
   private el = inject(ElementRef<HTMLElement>);
 
@@ -99,6 +116,21 @@ export class Shell implements OnInit {
 
   async ngOnInit() {
     try { await this.session.load(); } catch (e) { this.error.set(errorText(e)); }
+    void this.ai.loadLatest();
+  }
+
+  /** A Create with AI run going on while the drawer is closed. */
+  readonly aiChip = computed(() => {
+    const r = this.ai.run();
+    if (!r || !this.ai.background() || this.wizard.request()) return null;
+    const text = { running: 'Drafting your plan…', waiting: 'AI plan: waiting for you', review: 'AI plan ready', scheduled: 'AI plan: waiting for a reset',
+      error: 'AI plan stopped', stopped: '', done: '' }[r.status];
+    return text ? { state: r.status, text } : null;
+  });
+
+  openAi() {
+    this.ai.background.set(false);
+    this.wizard.open({ mode: 'blank', tab: 'ai' });
   }
 
   @HostListener('document:click', ['$event'])

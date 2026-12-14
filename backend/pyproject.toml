@@ -7,6 +7,9 @@ select = ["E", "F", "W", "I", "B", "UP"]
 
 [tool.ruff.lint.per-file-ignores]
 "app/services/llm_catalog.py" = ["E501"]  # provider data reads best one entry per line
+"app/services/ai_planner.py" = ["E501"]  # prompts and trace text read best unwrapped
+"app/services/ai_tools.py" = ["E501"]  # link-kind table and parsers
+"app/services/routing.py" = ["E501"]  # job descriptions
 "tests/*" = ["E501"]
 
 [tool.pytest.ini_options]

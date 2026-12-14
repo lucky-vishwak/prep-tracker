@@ -3,8 +3,9 @@ import { FormsModule } from '@angular/forms';
 import { Api } from '../../core/api';
 import { errorText } from '../../core/auth';
 import { fmt, ymd } from '../../core/dates';
-import { LlmConfig, LlmIn, Provider, ProviderExtra } from '../../core/models';
-import { Column, DataTable, Row } from '../../shared/data-table';
+import { LlmFull, LlmIn, Provider, ProviderExtra } from '../../core/models';
+import { RouterLink } from '@angular/router';
+import { Cell, Column, DataTable, Row } from '../../shared/data-table';
 import { SavingDots, SkeletonRows } from '../../shared/loader';
 import { SideDrawer } from '../../shared/side-drawer';
 
@@ -13,13 +14,14 @@ interface Form { id: string | null; last4: string; name: string; provider: strin
 @Component({
   selector: 'app-llm-configs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DataTable, SideDrawer, SavingDots, SkeletonRows],
+  imports: [FormsModule, RouterLink, DataTable, SideDrawer, SavingDots, SkeletonRows],
   template: `
-    <p class="intro">Add your own model API keys. For now the keys are only stored; later the tracker can use them for things like generating revision cards and plans.</p>
+    <p class="intro">Your own model API keys. Create with AI tries Groq first and falls back to your other keys by the <a routerLink="/settings/routing" class="link">default routing</a>. Each key is tested as soon as you add it, and you can test it again any time.</p>
     @if (error()) { <p class="alert">{{ error() }}</p> }
     <app-data-table title="LLM configs" [description]="configs().length + ' saved · keys are encrypted and only the last 4 characters are shown'"
       [columns]="columns" [rows]="rows()" [loading]="loading()" createLabel="Add LLM" searchPlaceholder="Search configs"
-      emptyTitle="No LLMs yet" emptyText="Add a provider key to get started. Every provider below has a free tier."
+      emptyTitle="No LLMs yet" emptyText="Add a provider key to get started. All five providers below have a free tier."
+      extraAction="Test" (extra)="test($event)"
       (create)="openNew()" (edit)="openEdit($event)" (remove)="remove($event)" />
 
     <h2 class="free">Free tiers you can add</h2>
@@ -98,7 +100,7 @@ interface Form { id: string | null; last4: string; name: string; provider: strin
 export class LlmConfigs implements OnInit {
   private api = inject(Api);
   readonly providers = signal<Provider[]>([]);
-  readonly configs = signal<LlmConfig[]>([]);
+  readonly configs = signal<LlmFull[]>([]);
   readonly form = signal<Form | null>(null);
   private version = signal(0);
   readonly busy = signal(false);
@@ -109,8 +111,9 @@ export class LlmConfigs implements OnInit {
   private emitCount = effect(() => { if (!this.loading()) this.count.emit(this.configs().length); });
   readonly formError = signal('');
 
-  readonly columns: Column[] = [{ label: 'Name' }, { label: 'Provider' }, { label: 'Model' }, { label: 'Key' }, { label: 'Free limit' }, { label: 'Added' }];
-  readonly rows = computed<Row<LlmConfig>[]>(() => this.configs().map(c => {
+  readonly columns: Column[] = [{ label: 'Name' }, { label: 'Provider' }, { label: 'Model' }, { label: 'API key' }, { label: 'Status' }, { label: 'Free-tier limit' }, { label: 'Added' }];
+  readonly testing = signal<Set<string>>(new Set());
+  readonly rows = computed<Row<LlmFull>[]>(() => this.configs().map(c => {
     const p = this.byKey(c.provider);
     return {
       id: c.id, label: c.name, data: c,
@@ -119,6 +122,7 @@ export class LlmConfigs implements OnInit {
         { kind: 'badge', text: p?.short ?? c.provider, color: p?.color ?? '#69727b' },
         { kind: 'text', text: c.extras['model_id'] || c.model },
         { kind: 'mono', text: '••••' + c.key_last4 },
+        this.status(c),
         { kind: 'text', text: c.limit },
         { kind: 'text', text: fmt(ymd(new Date(c.created_at)), true) },
       ],
@@ -141,6 +145,28 @@ export class LlmConfigs implements OnInit {
 
   private byKey(key: string) { return this.providers().find(p => p.key === key); }
 
+  private status(c: LlmFull): Cell {
+    if (this.testing().has(c.id)) return { kind: 'status', text: 'Testing…', tone: 'busy' };
+    const s = c.status;
+    if (s.state === 'ok') return { kind: 'status', text: 'Works', tone: 'ok' };
+    if (s.state === 'limit') return { kind: 'status', text: s.note || 'Key works · daily limit reached', tone: 'warn' };
+    if (s.state === 'failed') return { kind: 'status', text: 'Failed', tone: 'bad', title: s.note };
+    return { kind: 'status', text: 'Not tested', tone: 'muted' };
+  }
+
+  /** One small request to check the key and find the model's current API id. */
+  async test(c: LlmFull) {
+    this.testing.update(s => new Set(s).add(c.id));
+    try {
+      const r = await this.api.testLlm(c.id);
+      this.configs.update(list => list.map(x => (x.id === r.id ? r : x)));
+      if (r.status.state === 'failed') this.error.set(`${r.name}: ${r.status.note}`);
+      else if (this.error().startsWith(r.name + ':')) this.error.set('');
+    } catch (e) { this.error.set(errorText(e)); } finally {
+      this.testing.update(s => { const n = new Set(s); n.delete(c.id); return n; });
+    }
+  }
+
   private defaults(p: Provider, extras: Record<string, string> = {}) {
     const out: Record<string, string> = {};
     for (const x of p.extras) out[x.key] = extras[x.key] ?? (x.kind === 'select' ? x.options?.[0]?.[0] ?? '' : '');
@@ -156,7 +182,7 @@ export class LlmConfigs implements OnInit {
     this.form.set({ id: null, last4: '', name: '', provider: p.key, model: p.models[0], extras: this.defaults(p), api_key: '' });
   }
 
-  openEdit(c: LlmConfig) {
+  openEdit(c: LlmFull) {
     const p = this.byKey(c.provider);
     if (!p) return;
     this.formError.set('');
@@ -197,10 +223,11 @@ export class LlmConfigs implements OnInit {
       const saved = f.id ? await this.api.updateLlm(f.id, body) : await this.api.createLlm(body);
       this.configs.update(list => (f.id ? list.map(c => (c.id === saved.id ? saved : c)) : [saved, ...list]));
       this.form.set(null);
+      if (!f.id || body.api_key || saved.status.state === 'untested') void this.test(saved);
     } catch (e) { this.formError.set(errorText(e)); } finally { this.busy.set(false); }
   }
 
-  async remove(c: LlmConfig) {
+  async remove(c: LlmFull) {
     try {
       await this.api.deleteLlm(c.id);
       this.configs.update(list => list.filter(x => x.id !== c.id));

@@ -16,7 +16,7 @@ const LINK = 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3
         <div class="sub" [class.off]="!s.on">
           <input type="checkbox" class="cb" [(ngModel)]="s.on" [attr.aria-label]="'Include ' + (s.title || 'sub-item')" (ngModelChange)="changed.emit()">
           <span class="t">
-            <input class="ti" [(ngModel)]="s.title" placeholder="Sub-item" aria-label="Sub-item title" (ngModelChange)="changed.emit()">
+            <input class="ti" [(ngModel)]="s.title" placeholder="Sub-item" aria-label="Sub-item title" (ngModelChange)="s.ai = false; changed.emit()">
             @if (s.src) { <a [href]="s.src" target="_blank" rel="noopener">{{ host(s.src) }}</a> }
           </span>
           <button type="button" class="chip-s" [attr.aria-expanded]="!!s.srcOpen" [attr.aria-label]="'Source link for ' + (s.title || 'sub-item')" (click)="s.srcOpen = !s.srcOpen">
@@ -93,7 +93,7 @@ export class SubList {
         <div class="row">
           <input type="checkbox" [(ngModel)]="i.on" [attr.aria-label]="'Include ' + (i.title || 'item')" (ngModelChange)="changed.emit()">
           <span class="t">
-            <input class="ti" [(ngModel)]="i.title" placeholder="Topic" aria-label="Item title" (ngModelChange)="changed.emit()">
+            <input class="ti" [(ngModel)]="i.title" placeholder="Topic" aria-label="Item title" (ngModelChange)="i.ai = false; changed.emit()">
             @if (i.src) { <a [href]="i.src" target="_blank" rel="noopener">{{ host(i.src) }}</a> }
           </span>
           <button type="button" class="chip-s" [attr.aria-expanded]="!!i.srcOpen" [attr.aria-label]="'Source link for ' + (i.title || 'item')" (click)="i.srcOpen = !i.srcOpen">

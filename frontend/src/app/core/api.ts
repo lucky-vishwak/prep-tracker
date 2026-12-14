@@ -4,8 +4,8 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../environments/environment';
 import { ymd } from './dates';
 import {
-  Account, Board, BoardNode, Dashboard, DayLog, LlmConfig, LlmIn, PlanCard, PlanDraft, Preferences, Profile,
-  Provider, RevisionView, Schedule, TemplateCard, TokenOut,
+  Account, AiReady, AiRun, AiRunIn, Board, BoardNode, Dashboard, DayLog, Flow, LinkKind, LlmFull, LlmIn, PlanCard, PlanDraft, Preferences, Profile,
+  Provider, RevisionView, RouteTest, Routing, Schedule, TemplateCard, TokenOut,
 } from './models';
 
 type Params = Record<string, string | boolean>;
@@ -57,8 +57,26 @@ export class Api {
 
   // LLM configs
   providers() { return this.get<Provider[]>('/llm/providers'); }
-  llmConfigs() { return this.get<LlmConfig[]>('/llm/configs'); }
-  createLlm(body: LlmIn) { return this.post<LlmConfig>('/llm/configs', body); }
-  updateLlm(id: string, body: LlmIn) { return this.put<LlmConfig>(`/llm/configs/${id}`, body); }
+  llmConfigs() { return this.get<LlmFull[]>('/llm/configs'); }
+  createLlm(body: LlmIn) { return this.post<LlmFull>('/llm/configs', body); }
+  updateLlm(id: string, body: LlmIn) { return this.put<LlmFull>(`/llm/configs/${id}`, body); }
   deleteLlm(id: string) { return this.del(`/llm/configs/${id}`); }
+  testLlm(id: string) { return this.post<LlmFull>(`/llm/configs/${id}/test`); }
+  routing() { return this.get<Routing>('/llm/routing'); }
+  saveRouting(flows: Record<string, Flow>) { return this.put<Routing>('/llm/routing', { flows }); }
+  testRouting(job: string) { return this.post<RouteTest>('/llm/routing/test', {}, { job }); }
+
+  // ---------- Create with AI ----------
+  aiReady() { return this.get<AiReady>('/ai/ready'); }
+  linkKinds() { return this.get<LinkKind[]>('/ai/kinds'); }
+  startAi(body: AiRunIn) { return this.post<AiRun>('/ai/runs', body); }
+  latestAi() { return this.get<AiRun | null>('/ai/runs/latest'); }
+  aiRun(id: string) { return this.get<AiRun>(`/ai/runs/${id}`); }
+  answerAi(id: string, step: string, action: 'paste' | 'skip', text = '') { return this.post<AiRun>(`/ai/runs/${id}/answer`, { step, action, text }); }
+  stopAi(id: string) { return this.post<AiRun>(`/ai/runs/${id}/stop`); }
+  retryAi(id: string) { return this.post<AiRun>(`/ai/runs/${id}/retry`); }
+  scheduleAi(id: string) { return this.post<AiRun>(`/ai/runs/${id}/schedule`); }
+  refineAi(id: string, ask: string) { return this.post<AiRun>(`/ai/runs/${id}/refine`, { ask }); }
+  removeAiSource(id: string, url: string) { return this.post<AiRun>(`/ai/runs/${id}/remove-source`, { url }); }
+  doneAi(id: string) { return this.post<void>(`/ai/runs/${id}/done`); }
 }

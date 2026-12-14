@@ -75,3 +75,49 @@ def validate(provider: str, model: str, extras: dict[str, str]) -> dict[str, str
         if v:
             clean[e["key"]] = v[:300]
     return clean
+
+
+# ---------- what the AI planner needs to call each model ----------
+# Per model label: the API model id to try, words that find it in the provider's /models list if that id has
+# changed, what the model can do, its context window (thousands of tokens) and its free-tier limits.
+# Limits are the published free tiers; `period` is when the daily or monthly count resets.
+MODEL_SPECS: dict[tuple[str, str], dict] = {
+    ("gemini", "Gemini Flash"): {"id": "gemini-flash-latest", "find": ["flash"], "avoid": ["lite", "image", "tts", "live"], "kind": "chat", "ctx": 1000, "rpm": 10, "daily": 250, "speed": "fast"},
+    ("gemini", "Gemini Flash-Lite"): {"id": "gemini-flash-lite-latest", "find": ["flash-lite"], "avoid": ["image", "tts"], "kind": "chat", "ctx": 1000, "rpm": 15, "daily": 1000, "speed": "very fast"},
+    ("gemini", "Gemini 4 Hydrogen"): {"id": "gemini-4-hydrogen", "find": ["hydrogen"], "avoid": [], "kind": "chat", "ctx": 1000, "rpm": 5, "daily": 100, "speed": "slower, strongest"},
+    ("groq", "gpt-oss-120b"): {"id": "openai/gpt-oss-120b", "find": ["gpt-oss-120b"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 30, "daily": 1000, "speed": "very fast"},
+    ("groq", "gpt-oss-20b"): {"id": "openai/gpt-oss-20b", "find": ["gpt-oss-20b"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 30, "daily": 1000, "speed": "very fast"},
+    ("groq", "Qwen 3.8 27B"): {"id": "qwen/qwen3.8-27b", "find": ["qwen"], "avoid": ["guard"], "kind": "chat", "ctx": 128, "rpm": 30, "daily": 1000, "speed": "very fast"},
+    ("openrouter", "Nemotron (:free)"): {"id": "nvidia/nemotron-nano-9b-v2:free", "find": ["nemotron", ":free"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 20, "daily": 50, "speed": "slow at busy times"},
+    ("openrouter", "Gemma 4 (:free)"): {"id": "google/gemma-4-27b-it:free", "find": ["gemma", ":free"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 20, "daily": 50, "speed": "slow at busy times"},
+    ("openrouter", "Other :free model"): {"id": "", "find": [], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 20, "daily": 50, "speed": "slow at busy times"},
+    ("nvidia", "DeepSeek (open weights)"): {"id": "", "find": ["deepseek"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 40, "daily": 0, "speed": "varies"},
+    ("nvidia", "Qwen (open weights)"): {"id": "", "find": ["qwen"], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 40, "daily": 0, "speed": "varies"},
+    ("nvidia", "Other NIM model"): {"id": "", "find": [], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 40, "daily": 0, "speed": "varies"},
+    ("cohere", "Chat"): {"id": "command-a-03-2025", "find": ["command-a"], "avoid": ["vision", "reasoning"], "kind": "chat", "ctx": 256, "rpm": 20, "monthly": 1000, "speed": "fast"},
+    ("cohere", "Embeddings"): {"id": "embed-v4.0", "find": ["embed"], "avoid": [], "kind": "embed", "ctx": 128, "rpm": 100, "monthly": 1000, "speed": "fast"},
+    ("cohere", "Rerank"): {"id": "rerank-v3.5", "find": ["rerank"], "avoid": [], "kind": "rerank", "ctx": 4, "rpm": 10, "monthly": 1000, "speed": "fast"},
+}
+
+# When each provider's free count starts again: "utc" midnight, "pacific" midnight, or the 1st of the month (UTC).
+RESET: dict[str, str] = {"gemini": "pacific", "groq": "utc", "openrouter": "utc", "nvidia": "utc", "cohere": "month"}
+
+
+def spec(provider: str, model: str, extras: dict[str, str] | None = None) -> dict:
+    """The model's spec, with the user's own model ID (and the OpenRouter credits limit) applied."""
+    extras = extras or {}
+    s = dict(MODEL_SPECS.get((provider, model)) or {"id": "", "find": [], "avoid": [], "kind": "chat", "ctx": 128, "rpm": 20, "daily": 0, "speed": ""})
+    if extras.get("model_id"):
+        s["id"], s["find"] = extras["model_id"], []
+    if provider == "openrouter" and extras.get("credits") == "ten":
+        s["daily"] = 1000
+    if provider == "nvidia" and extras.get("modality") == "vision":
+        s["speed"] = "vision model"
+    return s
+
+
+def display_name(provider: str, model: str) -> str:
+    """How a model is named in routing and traces, e.g. "Groq · gpt-oss-120b" or "Gemini Flash"."""
+    if provider == "gemini":
+        return model
+    return f"{BY_KEY[provider]['short']} · {model}"

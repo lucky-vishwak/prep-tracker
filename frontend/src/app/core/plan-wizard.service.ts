@@ -1,7 +1,7 @@
 import { Injectable, signal } from '@angular/core';
 
 export type WizardMode = 'template' | 'blank' | 'edit';
-export interface WizardRequest { mode: WizardMode; planId?: string; templateKey?: string; }
+export interface WizardRequest { mode: WizardMode; planId?: string; templateKey?: string; tab?: 'manual' | 'ai'; }
 
 /** Opens the new/edit plan wizard from anywhere (Plans, the welcome screen, the dashboard). */
 @Injectable({ providedIn: 'root' })

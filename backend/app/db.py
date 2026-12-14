@@ -76,7 +76,7 @@ async def get_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 # Tables from schema v1 that v2 replaced or reshaped. v1 only ever held test data.
 _V1_TABLES = ["cards", "special_periods", "items", "tracks", "day_logs", "plans", "users"]
 
@@ -102,6 +102,12 @@ async def migrate(eng=None) -> None:
                 await conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
             await conn.commit()
             await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    if version == 2:
+        # v3: items.ai marks topics made by Create with AI. New tables come from create_all below.
+        async with eng.begin() as conn:
+            cols = {r[1] for r in (await conn.execute(text("PRAGMA table_info(items)"))).all()}
+            if cols and "ai" not in cols:
+                await conn.execute(text("ALTER TABLE items ADD COLUMN ai BOOLEAN NOT NULL DEFAULT 0"))
     async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("DELETE FROM schema_meta"))

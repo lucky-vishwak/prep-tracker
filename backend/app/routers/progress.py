@@ -38,7 +38,7 @@ def _track_lookup(plan: Plan) -> dict:
 
 def _node_out(n: Node) -> BoardNode:
     d, t = n.count()
-    return BoardNode(id=n.item.id, title=n.item.title, src=n.item.src, due=n.item.due, done=n.done,
+    return BoardNode(id=n.item.id, title=n.item.title, src=n.item.src, due=n.item.due, done=n.done, ai=n.item.ai,
                      subs_done=d, subs_total=t, children=[_node_out(c) for c in n.children])
 
 

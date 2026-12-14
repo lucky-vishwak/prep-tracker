@@ -4,7 +4,8 @@ import { SkeletonRows } from './loader';
 export type Cell =
   | { kind: 'text'; text: string; sub?: string; strong?: boolean }
   | { kind: 'badge'; text: string; color: string }
-  | { kind: 'mono'; text: string };
+  | { kind: 'mono'; text: string }
+  | { kind: 'status'; text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' | 'busy'; title?: string };
 
 export interface Row<T = unknown> { id: string; label: string; cells: Cell[]; data: T; }
 export interface Column { label: string; }
@@ -50,11 +51,13 @@ export interface Column { label: string; }
                       @switch (c.kind) {
                         @case ('badge') { <span class="tag" [style.background]="c.color">{{ c.text }}</span> }
                         @case ('mono') { <span class="mono">{{ c.text }}</span> }
+                        @case ('status') { <span class="st" [class]="'st ' + c.tone" [attr.title]="c.title || null">{{ c.text }}</span> }
                         @default { <div [class.strong]="c.strong">{{ c.text }}</div>@if (c.sub) { <div class="muted">{{ c.sub }}</div> } }
                       }
                     </td>
                   }
                   <td class="r nowrap">
+                    @if (extraAction()) { <button type="button" class="btn ghost sm" (click)="extra.emit(r.data)" [attr.aria-label]="extraAction() + ' ' + r.label">{{ extraAction() }}</button> }
                     <button type="button" class="btn ghost sm" (click)="edit.emit(r.data)" [attr.aria-label]="'Edit ' + r.label">Edit</button>
                     <button type="button" class="btn ghost sm del" (click)="askDelete(r)" [attr.aria-label]="'Delete ' + r.label">{{ confirming() === r.id ? 'Delete?' : 'Delete' }}</button>
                   </td>
@@ -88,6 +91,11 @@ export interface Column { label: string; }
     .search .in{width:220px;padding-left:36px;font-size:14px}
     .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
     .scroll{overflow-x:auto}
+    .st{display:inline-block;font-size:12px;font-weight:600;border-radius:10px;padding:2px 10px;white-space:nowrap;background:var(--panel2);color:var(--mute)}
+    .st.ok{background:#e3f4ee;color:#0b6b51}
+    .st.warn{background:#fff4e0;color:#7a4800}
+    .st.bad{background:var(--red-bg);color:var(--red-ink)}
+    .st.busy{color:var(--ink)}
     table{width:100%;min-width:780px;border-collapse:collapse;font-size:14px}
     th{background:var(--panel2);text-align:left;padding:11px 16px;font-size:12px;font-weight:600;color:var(--mute);border-bottom:1px solid var(--line);white-space:nowrap}
     td{padding:12px 16px;border-bottom:1px solid var(--line2);vertical-align:middle}
@@ -116,6 +124,9 @@ export class DataTable<T> {
 
   readonly create = output<void>();
   readonly edit = output<T>();
+  /** An extra per-row action before Edit, e.g. "Test". */
+  readonly extraAction = input('');
+  readonly extra = output<T>();
   readonly remove = output<T>();
 
   readonly query = signal('');

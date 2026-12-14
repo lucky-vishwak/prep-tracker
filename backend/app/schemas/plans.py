@@ -34,6 +34,7 @@ class ItemDraft(BaseModel):
     title: str = Field(min_length=1, max_length=500)
     src: str = Field(default="", max_length=1000)
     due: date | None = None
+    ai: bool = False
     subs: list[ItemDraft] = Field(default_factory=list)
 
     @field_validator("src")
@@ -184,6 +185,7 @@ class BoardNode(BaseModel):
     src: str
     due: date | None
     done: bool
+    ai: bool = False
     subs_done: int
     subs_total: int
     children: list[BoardNode]
