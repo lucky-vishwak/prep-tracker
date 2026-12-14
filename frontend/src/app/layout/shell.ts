@@ -5,11 +5,12 @@ import { Auth, errorText } from '../core/auth';
 import { PlanWizardService } from '../core/plan-wizard.service';
 import { Session } from '../core/session';
 import { PlanWizard } from '../features/plans/plan-wizard';
+import { AppLoader } from '../shared/loader';
 
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, PlanWizard],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, PlanWizard, AppLoader],
   template: `
     <header class="nav">
       <div class="wrap bar-in">
@@ -51,7 +52,7 @@ import { PlanWizard } from '../features/plans/plan-wizard';
       </div>
     </header>
     @if (error()) { <div class="wrap"><p class="alert" style="margin-top:16px">{{ error() }}</p></div> }
-    @if (session.loaded()) { <router-outlet /> } @else if (!error()) { <p class="wrap empty">Loading…</p> }
+    @if (session.loaded()) { <router-outlet /> } @else if (!error()) { <app-loader /> }
     @if (wizard.request(); as req) { <app-plan-wizard [request]="req" /> }
   `,
   styles: `

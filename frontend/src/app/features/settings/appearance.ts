@@ -12,65 +12,54 @@ import { Session } from '../../core/session';
   imports: [FormsModule],
   template: `
     @if (prefs(); as p) {
-      <div class="between"><h2>Appearance</h2><span class="muted" aria-live="polite">{{ status() }}</span></div>
-      @if (error()) { <p class="alert">{{ error() }}</p> }
-      <section class="card">
+      <section class="box">
+        <div class="between"><h2>Appearance</h2><span class="muted" aria-live="polite">{{ status() }}</span></div>
+        @if (error()) { <p class="alert">{{ error() }}</p> }
         <div class="set">
-          <div><b>Theme</b><p class="muted">System follows your device.</p></div>
-          <div class="seg" role="group" aria-label="Theme">
+          <div><b>Theme</b><div class="muted">Light, dark or match your device</div></div>
+          <span class="seg" role="group" aria-label="Theme">
             @for (o of themes; track o[0]) { <button type="button" [attr.aria-pressed]="p.theme === o[0]" (click)="save({ theme: o[0] })">{{ o[1] }}</button> }
-          </div>
+          </span>
         </div>
         <div class="set">
-          <div><b>Density</b><p class="muted">Compact fits more rows on screen.</p></div>
-          <div class="seg" role="group" aria-label="Density">
-            @for (o of densities; track o[0]) { <button type="button" [attr.aria-pressed]="p.density === o[0]" (click)="save({ density: o[0] })">{{ o[1] }}</button> }
-          </div>
-        </div>
-        <div class="set">
-          <div><b>Week starts on</b><p class="muted">Used by the dashboard calendar.</p></div>
-          <div class="seg" role="group" aria-label="Week starts on">
-            @for (o of weekStarts; track o[0]) { <button type="button" [attr.aria-pressed]="p.week_start === o[0]" (click)="save({ week_start: o[0] })">{{ o[1] }}</button> }
-          </div>
-        </div>
-        <div class="set">
-          <div><b>Default plan</b><p class="muted">The plan the dashboard, board and revision open with.</p></div>
-          <select class="in pick" aria-label="Default plan" [ngModel]="activeId()" (ngModelChange)="activate($event)" [disabled]="!session.plans().length">
-            @for (pl of session.plans(); track pl.id) { <option [value]="pl.id">{{ pl.name }}</option> } @empty { <option>No plans yet</option> }
+          <div><b>Density</b><div class="muted">Compact fits more rows on the board and tables</div></div>
+          <select class="in sel" aria-label="Density" [ngModel]="p.density" (ngModelChange)="save({ density: $event })">
+            @for (o of densities; track o[0]) { <option [value]="o[0]">{{ o[1] }}</option> }
           </select>
         </div>
-      </section>
-      <h2 class="sub">Reminders</h2>
-      <section class="card">
-        <div class="set">
-          <div><b>Revision reminder</b><p class="muted">On revision days.</p></div>
-          <input class="in time" type="time" aria-label="Revision reminder" [ngModel]="p.revision_reminder" (change)="save({ revision_reminder: $any($event.target).value })">
+        <div class="fields">
+          <label class="f">Default plan
+            <select class="in" [ngModel]="activeId()" (ngModelChange)="activate($event)" [disabled]="!session.plans().length">
+              @for (pl of session.plans(); track pl.id) { <option [value]="pl.id">{{ pl.name }}</option> } @empty { <option>No plans yet</option> }
+            </select></label>
+          <label class="f">Week starts on
+            <select class="in" [ngModel]="p.week_start" (ngModelChange)="save({ week_start: $event })">
+              @for (o of weekStarts; track o[0]) { <option [value]="o[0]">{{ o[1] }}</option> }
+            </select></label>
+          <label class="f">Revision reminder<input class="in" type="time" [ngModel]="p.revision_reminder" (change)="save({ revision_reminder: $any($event.target).value })"></label>
+          <label class="f">Log-your-day reminder<input class="in" type="time" [ngModel]="p.log_reminder" (change)="save({ log_reminder: $any($event.target).value })"></label>
         </div>
-        <div class="set">
-          <div><b>Log reminder</b><p class="muted">If nothing is logged yet that day.</p></div>
-          <input class="in time" type="time" aria-label="Log reminder" [ngModel]="p.log_reminder" (change)="save({ log_reminder: $any($event.target).value })">
-        </div>
-        <label class="set check"><span><b>Email reminders</b><span class="muted">Send the reminders above by email too.</span></span>
-          <input type="checkbox" [checked]="p.email_reminders" (change)="save({ email_reminders: $any($event.target).checked })"></label>
-        <label class="set check"><span><b>Weekly summary</b><span class="muted">Hours, topics done and what's due, every Monday.</span></span>
-          <input type="checkbox" [checked]="p.weekly_summary" (change)="save({ weekly_summary: $any($event.target).checked })"></label>
+        <label class="check"><input type="checkbox" [checked]="p.email_reminders" (change)="save({ email_reminders: $any($event.target).checked })">
+          <span><b>Email reminders</b><span class="muted">Send the reminders above by email too.</span></span></label>
+        <label class="check"><input type="checkbox" [checked]="p.weekly_summary" (change)="save({ weekly_summary: $any($event.target).checked })">
+          <span><b>Weekly summary</b><span class="muted">Hours, topics done and what's due, every Monday.</span></span></label>
+        <p class="muted">Changes save as you make them.</p>
       </section>
     }
   `,
   styles: `
-    :host{display:grid;gap:16px}
-    .card{display:grid;padding:0 var(--pad)}
-    .set{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px 24px;padding:16px 0;border-bottom:1px solid var(--line2)}
-    .set:last-child{border-bottom:0}
-    .check{cursor:pointer}
-    .check>span{display:grid}
-    .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
-    .seg button{border:0;background:var(--surface);padding:0 16px;height:38px;cursor:pointer;font-weight:500;border-left:1px solid var(--line)}
-    .seg button:first-child{border-left:0}
+    .box{border:1px solid var(--line);border-radius:10px;padding:22px;display:flex;flex-direction:column;gap:20px;background:var(--surface)}
+    .set{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:18px;border-bottom:1px solid var(--line2)}
+    .set b,.check b{font-weight:600}
+    .seg{display:flex;padding:3px;background:var(--panel2);border:1px solid var(--line);border-radius:8px}
+    .seg button{height:38px;padding:0 16px;border:0;border-radius:6px;background:transparent;font-size:14px;font-weight:600;cursor:pointer}
     .seg button[aria-pressed=true]{background:var(--ink);color:var(--on-ink)}
-    .pick{width:min(280px,100%)}
-    .time{width:130px}
-    .sub{margin-top:16px}
+    .sel{width:auto}
+    .fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr));gap:14px}
+    .f{display:grid;gap:4px;font-size:13px;color:var(--mute)}
+    .f .in{color:var(--ink)}
+    .check{display:flex;align-items:flex-start;gap:12px;cursor:pointer}
+    .check>span{display:grid}
   `,
 })
 export class AppearanceSettings {

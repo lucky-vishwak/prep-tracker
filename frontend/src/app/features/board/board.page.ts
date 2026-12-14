@@ -2,10 +2,11 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } 
 import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
 import { errorText } from '../../core/auth';
-import { ymd } from '../../core/dates';
+import { fmtDay, ymd } from '../../core/dates';
 import { Board, BoardNode } from '../../core/models';
 import { PlanWizardService } from '../../core/plan-wizard.service';
 import { Session } from '../../core/session';
+import { SectionLoader } from '../../shared/loader';
 import { BoardNodeView } from './board-node';
 
 type Filter = 'all' | 'open' | 'overdue' | `track:${string}`;
@@ -30,50 +31,54 @@ function matches(n: BoardNode, f: Filter, today: string): boolean {
 @Component({
   selector: 'app-board',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, BoardNodeView],
+  imports: [RouterLink, BoardNodeView, SectionLoader],
   template: `
     @if (!session.activePlan()) {
-      <div class="wrap page"><h1>Plan board</h1><p class="empty">No active plan. <a class="link" routerLink="/plans">Create or pick one in Plans.</a></p></div>
+      <main class="wrap page"><h1>Plan board</h1><p class="empty">No active plan. <a class="link" routerLink="/plans">Create or pick one in Plans.</a></p></main>
     } @else {
-      <section class="band">
-        <div class="wrap head">
+      <main class="wrap page">
+        <div class="head">
           <div>
             <h1>Plan board</h1>
-            <p class="lead">{{ session.activePlan()!.name }} · {{ doneCount() }} of {{ totalCount() }} topics done. Tick a topic to finish all of its sub-items; it ticks itself when every sub-item is done.</p>
+            <p class="lead">{{ summary() }}</p>
           </div>
-          <button type="button" class="btn out" (click)="edit()">Edit topics in Plans</button>
+          <div class="row chips" role="group" aria-label="Filter">
+            @for (f of filters(); track f.key) {
+              <button type="button" class="chip" [attr.aria-pressed]="filter() === f.key" (click)="filter.set(f.key)">{{ f.label }}</button>
+            }
+          </div>
         </div>
-      </section>
-      <div class="wrap page">
-        <div class="row chips" role="group" aria-label="Filter">
-          @for (f of filters(); track f.key) {
-            <button type="button" class="chip" [attr.aria-pressed]="filter() === f.key" (click)="filter.set(f.key)">
-              @if (f.color) { <i class="dot" [style.background]="f.color"></i> }{{ f.label }}
-            </button>
-          }
-        </div>
+        <p class="help">Tick items off here as you finish them. Open the progress pill to tick sub-items: an item ticks itself once all of them are done, and ticking an item ticks them all. Blue links open each topic's source. Finished topics are revised on your plan's revision days. To add or change items and sub-items, <a href="#" (click)="$event.preventDefault(); edit()">edit the plan</a>.</p>
         @if (error()) { <p class="alert">{{ error() }}</p> }
+        @if (!board()) {
+          <app-section-loader class="loading" label="Loading the board…" />
+        }
         @for (g of groups(); track g.id) {
           <section class="group">
-            <div class="between gh">
-              <h2 class="row"><i class="dot" [style.background]="g.color"></i>{{ g.name }}</h2>
-              <span class="muted">{{ g.track }} · {{ g.done }} of {{ g.total }} done</span>
+            <div class="gh">
+              <h2>{{ g.name }}</h2>
+              <span class="muted">{{ g.count }}</span>
             </div>
-            @for (n of g.items; track n.id) { <app-board-node class="item" [node]="n" [today]="today" (toggle)="toggle($event)" /> }
+            @for (n of g.items; track n.id) { <app-board-node class="item" [node]="n" [color]="g.color" [today]="today" (toggle)="toggle($event)" /> }
           </section>
         } @empty {
-          <p class="empty">{{ board() ? 'Nothing matches this filter.' : 'Loading…' }}</p>
+          @if (board()) { <p class="empty">Nothing matches this filter.</p> }
         }
-      </div>
+      </main>
     }
   `,
   styles: `
-    .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px;padding-block:28px}
-    .chips{margin-bottom:20px}
-    .chip{display:inline-flex;align-items:center;gap:7px}
-    .group{margin-bottom:28px}
-    .gh{border-bottom:2px solid var(--ink);padding-bottom:8px}
-    .gh h2{gap:10px}
+    .head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:flex-end;gap:16px}
+    .head h1{font-size:40px;line-height:1.05}
+    .chips{gap:8px}
+    .chip{min-height:38px;padding:0 16px;border-radius:19px}
+    .help{margin-top:20px;font-size:14px;color:var(--mute)}
+    .help a{color:var(--ink)}
+    .loading{margin-top:32px}
+    .group{margin-top:32px}
+    .gh{display:flex;justify-content:space-between;align-items:baseline;gap:12px;border-bottom:2px solid var(--ink);padding-bottom:8px}
+    .gh h2{font-size:19px}
+    .gh .muted{white-space:nowrap}
     .item{border-bottom:1px solid var(--line2)}
   `,
 })
@@ -87,10 +92,10 @@ export class BoardPage {
   readonly today = ymd();
 
   readonly filters = computed(() => [
-    { key: 'all' as Filter, label: 'All', color: '' },
-    { key: 'open' as Filter, label: 'Open', color: '' },
-    { key: 'overdue' as Filter, label: 'Overdue', color: '' },
-    ...(this.board()?.tracks ?? []).map(t => ({ key: `track:${t.id}` as Filter, label: t.name, color: t.color })),
+    { key: 'all' as Filter, label: 'All' },
+    { key: 'open' as Filter, label: 'Open' },
+    { key: 'overdue' as Filter, label: 'Overdue' },
+    ...(this.board()?.tracks ?? []).map(t => ({ key: `track:${t.id}` as Filter, label: t.name })),
   ]);
 
   readonly groups = computed(() => {
@@ -99,11 +104,27 @@ export class BoardPage {
     const f = this.filter();
     return b.groups
       .filter(g => !f.startsWith('track:') || g.track_id === f.slice(6))
-      .map(g => ({ ...g, done: g.items.filter(n => n.done).length, total: g.items.length, items: g.items.filter(n => matches(n, f, this.today)) }))
+      .map(g => {
+        const done = g.items.filter(n => n.done).length;
+        const subsDone = g.items.reduce((a, n) => a + n.subs_done, 0), subsTotal = g.items.reduce((a, n) => a + n.subs_total, 0);
+        const count = `${done} / ${g.items.length}` + (subsTotal ? ` · ${subsDone} / ${subsTotal} sub-items` : '');
+        return { ...g, count, items: g.items.filter(n => matches(n, f, this.today)) };
+      })
       .filter(g => g.items.length);
   });
   readonly totalCount = computed(() => this.board()?.groups.reduce((a, g) => a + g.items.length, 0) ?? 0);
   readonly doneCount = computed(() => this.board()?.groups.reduce((a, g) => a + g.items.filter(n => n.done).length, 0) ?? 0);
+  /** "3 of 33 items · 10 of 24 sub-items done · 1 overdue · next due Thu 17 Dec" */
+  readonly summary = computed(() => {
+    const b = this.board();
+    if (!b) return this.session.activePlan()?.name ?? '';
+    const tops = b.groups.flatMap(g => g.items);
+    const subsDone = tops.reduce((a, n) => a + n.subs_done, 0), subsTotal = tops.reduce((a, n) => a + n.subs_total, 0);
+    const open = tops.filter(n => !n.done && n.due);
+    const overdue = open.filter(n => n.due! < this.today).length;
+    const next = open.filter(n => n.due! >= this.today).map(n => n.due!).sort()[0];
+    return `${this.doneCount()} of ${this.totalCount()} items · ${subsDone} of ${subsTotal} sub-items done · ${overdue} overdue` + (next ? ` · next due ${fmtDay(next)}` : '');
+  });
 
   constructor() {
     effect(() => {

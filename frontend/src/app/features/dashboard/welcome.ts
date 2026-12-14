@@ -1,63 +1,100 @@
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { Api } from '../../core/api';
+import { errorText } from '../../core/auth';
 import { TemplateCard } from '../../core/models';
 import { PlanWizardService } from '../../core/plan-wizard.service';
 import { Session } from '../../core/session';
+import { SectionLoader } from '../../shared/loader';
 import { TemplateStrip } from '../../shared/template-strip';
+
+const PREVIEWS = [
+  { title: 'Every day of the plan', text: 'A square per day, shaded by how much of that day’s target you logged.' },
+  { title: 'Tracks', text: 'Hours logged against each track’s target, like DSA and AI.' },
+  { title: 'Log a day', text: 'Minutes per track and a note on what you covered.' },
+  { title: 'Revision', text: 'Finished topics come back on your revision days at growing gaps, so they stick.' },
+];
 
 /** First visit: no plans yet. Start from a template or build your own. */
 @Component({
   selector: 'app-welcome',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [TemplateStrip],
+  imports: [TemplateStrip, SectionLoader, RouterLink],
   template: `
     <section class="band">
       <div class="wrap hero">
-        <h1>Welcome{{ name() ? ', ' + name() : '' }}</h1>
-        <p class="lead">Start with a ready plan or build your own. You can change dates, tracks and topics at any time from Plans.</p>
+        <div class="intro">
+          <h1>Welcome{{ name() ? ', ' + name() : '' }}</h1>
+          <p class="lead">You don't have a plan yet. A plan sets your dates, daily targets and what goes on the board. Pick a way to start and this dashboard fills in.</p>
+        </div>
+        <div class="cards">
+          @if (loading()) {
+            <app-section-loader class="tc" label="Loading templates…" />
+          }
+          @for (t of templates(); track t.key; let first = $first) {
+            <article class="tc" [class.rec]="first">
+              <app-template-strip />
+              <div class="body">
+                @if (first) { <span class="tag rec-tag">Recommended</span> }
+                <h2>Start from the {{ t.name }} template</h2>
+                <p class="muted">{{ t.description }} You can change any of it in the four setup steps.</p>
+                <div class="row chips">
+                  <span class="pill">{{ t.days }} days</span><span class="pill">{{ t.tracks }} tracks</span>
+                  <span class="pill">{{ t.items }} items</span><span class="pill">{{ t.sub_items }} sub-items</span>
+                </div>
+                <button type="button" class="btn pri" (click)="wizard.open({ mode: 'template', templateKey: t.key })">Use this template</button>
+              </div>
+            </article>
+          }
+          <article class="tc">
+            <app-template-strip [blank]="true" />
+            <div class="body">
+              <h2>Build your own plan</h2>
+              <p class="muted">Set your own dates, tracks, leave periods and board items, step by step.</p>
+              <button type="button" class="btn out" (click)="wizard.open({ mode: 'blank' })">Start blank</button>
+            </div>
+          </article>
+        </div>
+        @if (error()) { <p class="alert">{{ error() }}</p> }
       </div>
     </section>
-    <div class="wrap page">
-      <div class="cards">
-        @for (t of templates(); track t.key) {
-          <button type="button" class="tc" (click)="wizard.open({ mode: 'template', templateKey: t.key })">
-            <app-template-strip />
-            <span class="body">
-              <h2>{{ t.name }}</h2>
-              <span class="muted">{{ t.description }}</span>
-              <span class="facts"><span><b>{{ t.days }}</b> days</span><span><b>{{ t.tracks }}</b> tracks</span><span><b>{{ t.items }}</b> items</span><span><b>{{ t.sub_items }}</b> sub-items</span></span>
-              <span class="btn pri">Use this template</span>
-            </span>
-          </button>
+    <section class="wrap page">
+      <h2>What shows up here once you have a plan</h2>
+      <div class="previews">
+        @for (p of previews; track p.title) {
+          <div class="pv">
+            <span class="n">{{ $index + 1 }}</span>
+            <b>{{ p.title }}</b>
+            <span class="muted">{{ p.text }}</span>
+          </div>
         }
-        <button type="button" class="tc" (click)="wizard.open({ mode: 'blank' })">
-          <app-template-strip [blank]="true" />
-          <span class="body">
-            <h2>Build your own plan</h2>
-            <span class="muted">Pick dates and daily time, add your own tracks and topics, then choose revision days.</span>
-            <span class="facts"><span>4 short steps</span></span>
-            <span class="btn out">Start from scratch</span>
-          </span>
-        </button>
       </div>
-      <h2 class="rule what">What you get</h2>
-      <div class="grid-auto">
-        <div class="card"><h3>Dashboard</h3><p class="muted">Hours against each day's target, a calendar of the whole plan and what is due next.</p></div>
-        <div class="card"><h3>Plan board</h3><p class="muted">Every topic with its sub-items and source links. Tick them off as you go.</p></div>
-        <div class="card"><h3>Revision</h3><p class="muted">Finished topics come back on your revision days at growing gaps, so they stick.</p></div>
-      </div>
-    </div>
+      <p class="muted foot">Plan board and Revision stay empty until a plan is active. You can also manage plans later from <a routerLink="/plans">Plans</a>.</p>
+    </section>
   `,
   styles: `
-    .hero{padding-block:36px 32px}
-    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(320px,100%),1fr));gap:18px}
-    .tc{display:flex;flex-direction:column;text-align:left;padding:0;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface);cursor:pointer}
-    .tc:hover{border-color:var(--ink)}
-    .body{display:grid;gap:10px;padding:20px;flex:1;align-content:start}
-    .facts{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px}
-    .body .btn{justify-self:start;margin-top:6px}
-    .what{margin:40px 0 16px}
-    .card h3{margin-bottom:6px}
+    .hero{padding-block:40px 44px}
+    .intro{max-width:720px}
+    .intro h1{font-size:40px;line-height:1.05}
+    .intro .lead{margin-top:10px;font-size:16px}
+    .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:16px;margin-top:28px}
+    .tc{background:var(--surface);border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+    .tc.rec{border:2px solid var(--ink)}
+    .body{padding:20px 22px;display:flex;flex-direction:column;gap:10px;flex:1}
+    .body h2{font-size:22px}
+    .body .muted{font-size:14px}
+    .chips{gap:6px}
+    .rec-tag{align-self:flex-start;background:var(--ink);color:var(--on-ink)}
+    .body .btn{margin-top:auto;align-self:flex-start;padding:0 20px}
+    .hero .alert{margin-top:16px}
+    .page{padding-block:36px 64px}
+    .previews{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:16px;margin-top:16px}
+    .pv{border:1px dashed var(--dash);border-radius:10px;padding:18px;display:flex;flex-direction:column;gap:10px;background:var(--soft)}
+    .pv .n{width:28px;height:28px;border-radius:6px;background:var(--surface);border:1px solid var(--line);display:grid;place-items:center;font-size:13px;font-weight:600}
+    .pv b{font:600 17px var(--display)}
+    .pv .muted{font-size:14px}
+    .foot{margin-top:20px;font-size:14px}
+    .foot a{color:var(--ink)}
   `,
 })
 export class Welcome implements OnInit {
@@ -65,7 +102,14 @@ export class Welcome implements OnInit {
   private session = inject(Session);
   readonly wizard = inject(PlanWizardService);
   readonly templates = signal<TemplateCard[]>([]);
+  readonly loading = signal(true);
+  readonly error = signal('');
+  readonly previews = PREVIEWS;
   readonly name = () => (this.session.account()?.profile.display_name || this.session.account()?.name || '').split(' ')[0];
 
-  async ngOnInit() { this.templates.set(await this.api.templates()); }
+  async ngOnInit() {
+    try { this.templates.set(await this.api.templates()); }
+    catch (e) { this.error.set(errorText(e)); }
+    finally { this.loading.set(false); }
+  }
 }

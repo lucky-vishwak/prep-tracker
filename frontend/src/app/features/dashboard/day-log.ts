@@ -2,84 +2,99 @@ import { ChangeDetectionStrategy, Component, effect, inject, input, output, sign
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../core/api';
 import { errorText } from '../../core/auth';
-import { fmtDay, hm } from '../../core/dates';
+import { hm } from '../../core/dates';
 import { Track } from '../../core/models';
+import { SavingDots, SkeletonRows } from '../../shared/loader';
 
-/** Minutes per track for one day, with ±15 steppers and a note. */
+/** "Log a day": minutes per track with ±15 steppers and a note, for any day of the plan up to today. */
 @Component({
   selector: 'app-day-log',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, SavingDots, SkeletonRows],
   template: `
-    <div class="between">
-      <h2>Log {{ isToday() ? 'today' : fmtDay(day()) }}</h2>
-      <span class="muted">{{ total() }} of {{ target() }} min</span>
+    <h2>Log a day</h2>
+    <div class="row pick">
+      <label class="day">Day <input class="in" type="date" [min]="start()" [max]="today()" [ngModel]="day()" (ngModelChange)="$event && dayChange.emit($event)"></label>
+      <span class="muted">Target {{ hm(target()) }}</span>
     </div>
-    @if (!isToday()) { <button type="button" class="btn ghost sm back" (click)="backToToday.emit()">Back to today</button> }
-    <div class="rows">
+    @if (loading()) {
+      <app-skeleton-rows label="Loading the day" [rows]="tracks().length || 3" />
+    } @else {
       @for (t of tracks(); track t.id) {
         <div class="r">
-          <span class="row name"><i class="dot" [style.background]="t.color"></i>{{ t.name }}</span>
+          <span class="name"><i class="dot" [style.background]="t.color"></i>{{ t.name }}</span>
           <span class="step">
-            <button type="button" class="btn sm icon-btn" [attr.aria-label]="'Less ' + t.name" (click)="bump(t.id, -15)">−</button>
-            <input class="in" type="number" min="0" max="1440" step="5" [attr.aria-label]="t.name + ' minutes'"
+            <button type="button" class="sb" aria-label="15 minutes less" (click)="bump(t.id, -15)">−</button>
+            <input type="number" min="0" max="1440" step="5" [attr.aria-label]="t.name + ' minutes'"
               [ngModel]="minutes()[t.id] || 0" (ngModelChange)="set(t.id, $event)">
-            <button type="button" class="btn sm icon-btn" [attr.aria-label]="'More ' + t.name" (click)="bump(t.id, 15)">+</button>
+            <button type="button" class="sb" aria-label="15 minutes more" (click)="bump(t.id, 15)">+</button>
           </span>
         </div>
       }
-    </div>
-    <label class="lab">Note<textarea class="in" rows="2" [(ngModel)]="note" placeholder="What did you cover?"></textarea></label>
+    }
+    <label class="note">What did you cover?
+      <textarea class="in" [(ngModel)]="note" (ngModelChange)="savedAt.set('')"></textarea></label>
     @if (error()) { <p class="alert">{{ error() }}</p> }
-    <div class="between">
-      <span class="muted">{{ saved() ? 'Saved · ' + hm(total()) + ' logged' : '' }}</span>
-      <button type="button" class="btn pri" [disabled]="busy()" (click)="save()">Save day</button>
+    <div class="row act">
+      <button type="button" class="btn pri" [disabled]="busy() || loading()" (click)="save()">
+        @if (busy()) { <app-saving-dots /> Saving } @else { Save day }
+      </button>
+      @if (savedAt()) { <span class="muted">Last saved {{ savedAt() }}</span> }
     </div>
   `,
   styles: `
-    :host{display:grid;gap:14px}
-    .back{justify-self:start;margin-top:-8px}
-    .rows{display:grid;gap:8px}
-    .r{display:flex;justify-content:space-between;align-items:center;gap:12px}
-    .name{font-weight:500}
-    .step{display:flex;gap:6px;align-items:center}
-    .step .in{width:72px;text-align:center;font-variant-numeric:tabular-nums;padding:0 4px}
-    .step .icon-btn{width:36px;font-size:18px}
+    :host{display:block}
+    .pick{gap:12px;margin-top:14px}
+    .day{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}
+    .day .in{width:auto;color:var(--ink)}
+    app-skeleton-rows{margin-top:8px}
+    .r{display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid var(--line2)}
+    .name{display:flex;align-items:center;gap:8px}
+    .step{display:flex;gap:6px}
+    .sb{width:44px;height:44px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);font-size:18px;cursor:pointer}
+    .step input{width:80px;height:44px;text-align:center;font-size:16px;border:1px solid var(--line);border-radius:7px;background:var(--surface);font-variant-numeric:tabular-nums}
+    .note{display:grid;gap:6px;margin-top:14px;font-size:13px;color:var(--mute)}
+    .note textarea{color:var(--ink)}
+    .act{gap:12px;margin-top:14px}
+    .act .btn{padding:0 22px}
+    .alert{margin-top:14px}
   `,
 })
 export class DayLogCard {
   private api = inject(Api);
   readonly planId = input.required<string>();
   readonly day = input.required<string>();
-  readonly isToday = input(true);
+  readonly start = input('');
+  readonly today = input('');
   readonly tracks = input.required<Track[]>();
   readonly changed = output<void>();
-  readonly backToToday = output<void>();
+  readonly dayChange = output<string>();
 
   readonly minutes = signal<Record<string, number>>({});
   readonly target = signal(0);
+  readonly loading = signal(true);
   readonly busy = signal(false);
-  readonly saved = signal(false);
+  readonly savedAt = signal('');
   readonly error = signal('');
   note = '';
-  readonly fmtDay = fmtDay;
   readonly hm = hm;
 
   constructor() {
     effect(async () => {
       const [id, day] = [this.planId(), this.day()];
-      this.saved.set(false);
+      this.savedAt.set('');
+      this.loading.set(true);
       try {
         const log = await this.api.log(id, day);
         this.minutes.set(log.minutes);
         this.note = log.note;
         this.target.set(log.target);
-      } catch (e) { this.error.set(errorText(e)); }
+        this.error.set('');
+      } catch (e) { this.error.set(errorText(e)); } finally { this.loading.set(false); }
     });
   }
 
-  total() { return Object.values(this.minutes()).reduce((a, b) => a + (b || 0), 0); }
-  set(id: string, v: number) { this.minutes.update(m => ({ ...m, [id]: Math.max(0, Math.min(1440, Math.round(+v || 0))) })); this.saved.set(false); }
+  set(id: string, v: number) { this.minutes.update(m => ({ ...m, [id]: Math.max(0, Math.min(1440, Math.round(+v || 0))) })); this.savedAt.set(''); }
   bump(id: string, d: number) { this.set(id, (this.minutes()[id] || 0) + d); }
 
   async save() {
@@ -88,7 +103,7 @@ export class DayLogCard {
     try {
       const log = await this.api.saveLog(this.planId(), this.day(), this.minutes(), this.note);
       this.minutes.set(log.minutes);
-      this.saved.set(true);
+      this.savedAt.set(new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }));
       this.changed.emit();
     } catch (e) { this.error.set(errorText(e)); } finally { this.busy.set(false); }
   }

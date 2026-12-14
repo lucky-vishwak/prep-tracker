@@ -1,10 +1,11 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, effect, inject, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Api } from '../../core/api';
 import { errorText } from '../../core/auth';
 import { fmt, ymd } from '../../core/dates';
 import { LlmConfig, LlmIn, Provider, ProviderExtra } from '../../core/models';
 import { Column, DataTable, Row } from '../../shared/data-table';
+import { SavingDots, SkeletonRows } from '../../shared/loader';
 import { SideDrawer } from '../../shared/side-drawer';
 
 interface Form { id: string | null; last4: string; name: string; provider: string; model: string; extras: Record<string, string>; api_key: string; }
@@ -12,25 +13,25 @@ interface Form { id: string | null; last4: string; name: string; provider: strin
 @Component({
   selector: 'app-llm-configs',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule, DataTable, SideDrawer],
+  imports: [FormsModule, DataTable, SideDrawer, SavingDots, SkeletonRows],
   template: `
+    <p class="intro">Add your own model API keys. For now the keys are only stored; later the tracker can use them for things like generating revision cards and plans.</p>
     @if (error()) { <p class="alert">{{ error() }}</p> }
-    <app-data-table title="LLM configs" description="Keys for the model providers you use. Keys are stored encrypted and only the last 4 characters are ever shown."
-      [columns]="columns" [rows]="rows()" createLabel="Create config" searchPlaceholder="Search configs"
-      emptyTitle="No LLM configs yet" emptyText="Add a key from one of the free providers below."
+    <app-data-table title="LLM configs" [description]="configs().length + ' saved · keys are encrypted and only the last 4 characters are shown'"
+      [columns]="columns" [rows]="rows()" [loading]="loading()" createLabel="Add LLM" searchPlaceholder="Search configs"
+      emptyTitle="No LLMs yet" emptyText="Add a provider key to get started. Every provider below has a free tier."
       (create)="openNew()" (edit)="openEdit($event)" (remove)="remove($event)" />
 
-    <h2 class="free">Free tiers</h2>
-    <div class="grid-auto">
+    <h2 class="free">Free tiers you can add</h2>
+    <div class="cat">
       @for (p of providers(); track p.key) {
-        <div class="card prov">
-          <span class="row"><span class="tag" [style.background]="p.color">{{ p.short }}</span></span>
-          <b>{{ p.label }}</b>
-          <span class="muted">{{ p.best }}</span>
-          <span class="muted">Limit: {{ p.limit }}</span>
-          <button type="button" class="btn sm" (click)="openNew(p.key)">Add {{ p.short }}</button>
+        <div class="prov">
+          <span class="tag" [style.background]="p.color">{{ p.label }}</span>
+          <span class="models">{{ p.models.join(', ') }}</span>
+          <span class="muted">{{ p.limit }}</span>
+          <button type="button" class="btn out sm" (click)="openNew(p.key)">Add {{ p.short }}</button>
         </div>
-      }
+      } @empty { @if (loading()) { <app-skeleton-rows label="Loading providers" /> } }
     </div>
 
     @if (form(); as f) {
@@ -73,17 +74,23 @@ interface Form { id: string | null; last4: string; name: string; provider: strin
           }
           @if (formError()) { <p class="alert">{{ formError() }}</p> }
         </form>
-        <div drawer-footer class="between">
+        <div drawer-footer class="foot">
           <button type="button" class="btn" (click)="form.set(null)">Cancel</button>
-          <button type="submit" form="llm-form" class="btn pri" [disabled]="busy()">{{ f.id ? 'Save changes' : 'Create config' }}</button>
+          <button type="submit" form="llm-form" class="btn pri" [disabled]="busy()">@if (busy()) { <app-saving-dots /> Saving } @else { {{ f.id ? 'Save changes' : 'Save LLM' }} }</button>
         </div>
       </app-side-drawer>
     }
   `,
   styles: `
-    .free{margin:36px 0 14px}
-    .prov{display:grid;gap:6px;align-content:start}
-    .prov .btn{justify-self:start;margin-top:6px}
+    .intro{color:var(--mute);max-width:700px;margin-bottom:16px}
+    .free{margin:28px 0 12px;font-size:19px}
+    .cat{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:12px}
+    .prov{border:1px solid var(--line);border-radius:10px;padding:14px 16px;display:flex;flex-direction:column;gap:6px;background:var(--surface)}
+    .prov .tag{align-self:flex-start;padding:2px 10px}
+    .models{font-size:13px}
+    .prov .muted{font-size:12px}
+    .prov .btn{margin-top:auto;align-self:flex-start}
+    .foot{display:flex;justify-content:flex-end;gap:10px}
     .info{display:grid;gap:8px;background:var(--soft);border:1px solid var(--line2);border-radius:8px;padding:12px 14px;font-size:14px}
     .info div{display:grid;grid-template-columns:100px minmax(0,1fr);gap:10px}
   `,
@@ -96,6 +103,10 @@ export class LlmConfigs implements OnInit {
   private version = signal(0);
   readonly busy = signal(false);
   readonly error = signal('');
+  readonly loading = signal(true);
+  /** How many configs are saved, for the settings menu. */
+  readonly count = output<number>();
+  private emitCount = effect(() => { if (!this.loading()) this.count.emit(this.configs().length); });
   readonly formError = signal('');
 
   readonly columns: Column[] = [{ label: 'Name' }, { label: 'Provider' }, { label: 'Model' }, { label: 'Key' }, { label: 'Free limit' }, { label: 'Added' }];
@@ -125,7 +136,7 @@ export class LlmConfigs implements OnInit {
       const [p, c] = await Promise.all([this.api.providers(), this.api.llmConfigs()]);
       this.providers.set(p);
       this.configs.set(c);
-    } catch (e) { this.error.set(errorText(e)); }
+    } catch (e) { this.error.set(errorText(e)); } finally { this.loading.set(false); }
   }
 
   private byKey(key: string) { return this.providers().find(p => p.key === key); }

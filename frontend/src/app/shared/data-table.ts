@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { SkeletonRows } from './loader';
 
 export type Cell =
   | { kind: 'text'; text: string; sub?: string; strong?: boolean }
@@ -12,6 +13,7 @@ export interface Column { label: string; }
 @Component({
   selector: 'app-data-table',
   changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [SkeletonRows],
   template: `
     <section class="t">
       <div class="head">
@@ -31,7 +33,9 @@ export interface Column { label: string; }
           </button>
         </div>
       </div>
-      @if (pageRows().length) {
+      @if (loading()) {
+        <div class="ld"><app-skeleton-rows [label]="'Loading ' + title()" /></div>
+      } @else if (pageRows().length) {
         <div class="scroll">
           <table>
             <thead><tr>
@@ -92,6 +96,7 @@ export interface Column { label: string; }
     .strong{font-weight:600}
     .mono{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:var(--mute);white-space:nowrap}
     .del{color:var(--red-ink)}
+    .ld{padding:14px 20px}
     .none{padding:40px 20px;text-align:center}
     .none p{margin-top:4px}
     .foot{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:12px 20px;background:var(--soft)}
@@ -107,6 +112,7 @@ export class DataTable<T> {
   readonly emptyTitle = input('Nothing here yet');
   readonly emptyText = input('Use the button above to add the first one.');
   readonly pageSize = input(10);
+  readonly loading = input(false);
 
   readonly create = output<void>();
   readonly edit = output<T>();

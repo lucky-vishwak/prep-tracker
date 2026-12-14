@@ -9,8 +9,12 @@ let seq = 0;
 const key = () => ++seq;
 
 /** Wizard-side copy of the draft: every row has a stable key and an on/off checkbox. */
-export interface WItem { key: number; id: string | null; on: boolean; open: boolean; title: string; src: string; due: string; subs: WItem[]; }
-export interface WGroup { key: number; id: string | null; on: boolean; open: boolean; name: string; track: number | null; items: WItem[]; }
+export interface WItem {
+  key: number; id: string | null; on: boolean; open: boolean; title: string; src: string; due: string; subs: WItem[];
+  /** Editor-only state: source row open, add-sub-item row open, and its draft title. */
+  srcOpen?: boolean; addOpen?: boolean; draft?: string;
+}
+export interface WGroup { key: number; id: string | null; on: boolean; open: boolean; name: string; track: number | null; items: WItem[]; draft?: string; }
 export interface WTrack { key: number; id: string | null; name: string; color: string; target_hours: number; }
 export interface WCustom extends CustomDayDraft { key: number; }
 export interface WPlan {
@@ -46,8 +50,8 @@ export function blankPlan(): WPlan {
 
 export const newTrack = (i: number, name = '', hours = 0): WTrack => ({ key: key(), id: null, name, color: COLORS[i % COLORS.length], target_hours: hours });
 export const newCustom = (start: string): WCustom => ({ key: key(), label: '', start, end: start, minutes: 0 });
-export const newGroup = (track: number | null): WGroup => ({ key: key(), id: null, on: true, open: true, name: '', track, items: [newItem()] });
-export const newItem = (): WItem => ({ key: key(), id: null, on: true, open: true, title: '', src: '', due: '', subs: [] });
+export const newGroup = (name: string, track: number | null): WGroup => ({ key: key(), id: null, on: true, open: true, name, track, items: [] });
+export const newItem = (title = '', due = ''): WItem => ({ key: key(), id: null, on: true, open: false, title, src: '', due, subs: [] });
 
 const itemOut = (i: WItem): ItemDraft => ({
   id: i.id, title: i.title.trim(), src: i.src.trim(), due: i.due || null, subs: i.subs.filter(s => s.on).map(itemOut),

@@ -16,7 +16,7 @@ const LEVELS = [0.15, 0.4, 0.8, 1, 0.55, 0.25, 0.9];
     span{aspect-ratio:1;border-radius:3px;background:#fff}
     span.hot{background:var(--red);opacity:1!important}
     .blank{background:var(--panel2)}
-    .blank span{background:none;border:1px dashed var(--faint)}
+    .blank span{background:none;border:1px dashed var(--dash)}
   `,
 })
 export class TemplateStrip {

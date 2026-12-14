@@ -3,6 +3,7 @@ import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Api } from '../../core/api';
 import { Auth, errorText } from '../../core/auth';
+import { SavingDots } from '../../shared/loader';
 
 interface GoogleId {
   accounts: { id: {
@@ -27,52 +28,73 @@ function loadGis(): Promise<GoogleId> {
 @Component({
   selector: 'app-login',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [FormsModule],
+  imports: [FormsModule, SavingDots],
   template: `
     <main class="split">
       <section class="pitch">
-        <div class="brand">Prep tracker</div>
-        <div>
-          <h1>Plan the prep.<br>Log the hours.<br>Remember what you learned.</h1>
-          <p class="lead">Build a study plan with tracks and topics, tick work off on the board and let the revision schedule bring old topics back before you forget them.</p>
-        </div>
+        <div class="brand">
+          <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="2" width="6" height="6" rx="1.5" fill="#fff"/><rect x="9" y="2" width="6" height="6" rx="1.5" fill="#fff" opacity=".55"/><rect x="16" y="2" width="6" height="6" rx="1.5" fill="#fff" opacity=".25"/><rect x="2" y="9" width="6" height="6" rx="1.5" fill="#fff" opacity=".55"/><rect x="9" y="9" width="6" height="6" rx="1.5" fill="#e8251a"/><rect x="2" y="16" width="6" height="6" rx="1.5" fill="#fff" opacity=".25"/></svg>
+          Prep tracker</div>
         <div class="grid" aria-hidden="true">
-          @for (o of cells; track $index) { <span [style.opacity]="o" [class.hot]="$index === 33"></span> }
+          @for (o of cells; track $index) { <span [style.opacity]="o" [class.hot]="$index === 31"></span> }
+        </div>
+        <div>
+          <p class="big">Log the hours. Tick the topics. Revise before you forget.</p>
+          <p class="sub">A daily tracker for interview prep: time per track, a plan board with due dates, and a spaced-repetition revision queue.</p>
         </div>
       </section>
       <section class="form">
         <div class="box">
-          <h2>Sign in</h2>
-          <p class="muted">Your plans, logs and revision history stay with your account.</p>
+          <h1>Sign in</h1>
+          <p class="lead">Your plans, daily logs and revision cards are saved to your account.</p>
           @if (error()) { <p class="alert">{{ error() }}</p> }
-          <div #gbtn class="gbtn"></div>
-          @if (!googleReady() && !devLogin()) { <p class="muted">Loading sign-in…</p> }
+          <div #gbtn class="gbtn" [class.hidden]="busy()"></div>
+          @if (busy()) {
+            <button type="button" class="btn pri wait" disabled><app-saving-dots /> Signing you in</button>
+          } @else if (!googleReady() && !devLogin() && !error()) {
+            <button type="button" class="btn pri wait" disabled><app-saving-dots /> Loading sign-in</button>
+          }
+          <p class="note">We only read your name, email and profile picture.</p>
           @if (devLogin()) {
             <form class="stack dev" (ngSubmit)="dev()">
               <div class="or"><span>or use a dev account</span></div>
               <label class="lab">Email<input class="in" type="email" name="email" [(ngModel)]="email" required autocomplete="email"></label>
-              <button class="btn pri" type="submit" [disabled]="busy() || !email">Continue</button>
+              <button class="btn" type="submit" [disabled]="busy() || !email">Continue</button>
             </form>
           }
+          <div class="steps">
+            <div><span>1</span>Start from the GenAI interview prep template or a blank plan.</div>
+            <div><span>2</span>Log minutes per track each day and tick topics off the board.</div>
+            <div><span>3</span>Revise on your revision days. Finished topics come back at growing gaps, shorter each time.</div>
+          </div>
         </div>
       </section>
     </main>
   `,
   styles: `
-    .split{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);min-height:100svh}
-    .pitch{background:#0e1012;color:#fff;padding:40px max(4vw,16px);display:flex;flex-direction:column;justify-content:space-between;gap:32px}
-    .brand{font:700 19px var(--display)}
-    h1{font-size:clamp(32px,4vw,52px);line-height:1.05}
-    .pitch .lead{color:#c3cad0;font-size:17px;margin-top:18px}
-    .grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:5px;max-width:520px}
-    .grid span{aspect-ratio:1;border-radius:3px;background:#fff}
-    .grid span.hot{background:var(--red);opacity:1!important}
-    .form{display:grid;place-items:center;padding:40px 16px}
-    .box{width:min(380px,100%);display:grid;gap:16px}
-    .gbtn{min-height:44px}
+    .split{display:flex;flex-wrap:wrap;min-height:100svh}
+    .pitch{flex:1 1 560px;background:#0e1012;color:#fff;padding:48px 56px;display:flex;flex-direction:column;justify-content:space-between;gap:40px}
+    .brand{display:flex;align-items:center;gap:10px;font:700 22px var(--display);letter-spacing:-.02em}
+    .grid{display:grid;grid-template-columns:repeat(14,minmax(0,1fr));gap:7px;max-width:600px}
+    .grid span{aspect-ratio:1;border-radius:5px;background:#fff}
+    .grid span.hot{background:#e8251a;opacity:1!important}
+    .big{font:600 44px/1.08 var(--display);letter-spacing:-.02em;max-width:560px}
+    .sub{margin-top:16px;color:#b3bac0;font-size:16px;max-width:480px}
+    .form{flex:1 1 480px;display:grid;place-items:center;padding:48px 24px;background:var(--bg)}
+    .box{width:100%;max-width:380px;display:flex;flex-direction:column;gap:18px}
+    h1{font-size:40px}
+    .lead{margin:0;font-size:16px}
+    .gbtn{min-height:44px;display:flex;justify-content:center}
+    .gbtn:empty{display:none}
+    .hidden{display:none}
+    .wait{height:48px;font-size:16px;border-radius:8px;opacity:1}
+    .note{font-size:13px;color:var(--mute);text-align:center}
     .or{display:flex;align-items:center;gap:10px;color:var(--mute);font-size:13px}
     .or::before,.or::after{content:"";flex:1;border-top:1px solid var(--line)}
-    @media(max-width:820px){.split{grid-template-columns:minmax(0,1fr)}.pitch{min-height:auto}.grid{display:none}}
+    .steps{border-top:1px solid var(--line2);padding-top:18px;display:grid;gap:10px}
+    .steps div{display:flex;gap:12px;align-items:flex-start;font-size:14px;color:var(--mute)}
+    .steps span{flex:none;width:28px;height:28px;border-radius:6px;background:var(--panel2);display:grid;place-items:center;font-size:13px;font-weight:600;color:var(--ink)}
+    @media(max-width:820px){.pitch{padding:32px 24px}.grid{display:none}.big{font-size:32px}}
   `,
 })
 export class LoginPage implements OnInit {
@@ -87,7 +109,7 @@ export class LoginPage implements OnInit {
   readonly googleReady = signal(false);
   readonly devLogin = signal(false);
   email = '';
-  readonly cells = Array.from({ length: 48 }, (_, i) => [0.12, 0.35, 0.7, 1, 0.5, 0.2][(i * 7 + (i >> 3)) % 6]);
+  readonly cells = Array.from({ length: 70 }, (_, i) => [0.12, 0.35, 0.7, 1, 0.55, 0.2, 0.9][(i * 5 + (i >> 3)) % 7]);
 
   async ngOnInit() {
     try {
@@ -99,7 +121,7 @@ export class LoginPage implements OnInit {
           client_id: cfg.google_client_id,
           callback: r => this.zone.run(() => this.finish(() => this.auth.loginWithGoogle(r.credential))),
         });
-        g.accounts.id.renderButton(this.gbtn().nativeElement, { theme: 'outline', size: 'large', width: 320, text: 'continue_with' });
+        g.accounts.id.renderButton(this.gbtn().nativeElement, { theme: 'filled_black', size: 'large', width: 380, text: 'continue_with', shape: 'rectangular' });
         this.googleReady.set(true);
       } else if (!cfg.dev_login) {
         this.error.set('Sign-in is not configured on the server.');
