@@ -118,45 +118,89 @@ async def reschedule(session: AsyncSession, plan: Plan, revised: dict | None = N
 
 
 # ---------- drafts <-> database ----------
+async def _delete_board(session: AsyncSession, plan_id: uuid.UUID) -> None:
+    """Delete revision entries, items (deepest first) and groups with plain SQL in child-to-parent order.
+
+    Nothing here relies on ON DELETE CASCADE / SET NULL or on SQLAlchemy's flush order, which differ
+    between SQLite builds (Turso's server checks each row), so no statement can see a dangling reference.
+    """
+    await session.execute(delete(RevisionEntry).where(RevisionEntry.plan_id == plan_id))
+    deepest = (await session.execute(select(func.max(Item.depth)).where(Item.plan_id == plan_id))).scalar()
+    for depth in range(deepest or 0, -1, -1):
+        await session.execute(delete(Item).where(Item.plan_id == plan_id, Item.depth == depth))
+    await session.execute(delete(Group).where(Group.plan_id == plan_id))
+
+
+async def delete_plan_rows(session: AsyncSession, plan_id: uuid.UUID) -> None:
+    """Remove a plan and everything under it, children first."""
+    await _delete_board(session, plan_id)
+    for model in (DayLog, CustomDay, Track):
+        await session.execute(delete(model).where(model.plan_id == plan_id))
+    await session.execute(delete(Plan).where(Plan.id == plan_id))
+
+
 async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> None:
-    """Replace a plan's settings and board with `draft`. Items keep their ids and done state when the draft carries them."""
+    """Replace a plan's settings and board with `draft`. Items keep their ids and done state when the draft carries them.
+
+    Writes go parent before child, one level per flush: tracks, then groups, then items depth by depth,
+    then revision entries.
+    """
     plan.name, plan.start, plan.end = draft.name, draft.start, draft.end
     plan.weekday_minutes, plan.weekend_minutes = draft.weekday_minutes, draft.weekend_minutes
     plan.revision_weekdays = draft.revision_weekdays
+    await session.flush()
 
-    old_tracks = {t.id: t for t in plan.tracks}
-    tracks = []
-    for pos, t in enumerate(draft.tracks):
-        tr = old_tracks.get(t.id) if t.id else None
-        tr = tr or Track(id=uuid.uuid4(), plan_id=plan.id)
-        tr.name, tr.color, tr.target_hours, tr.position = t.name, t.color, t.target_hours, pos
-        tracks.append(tr)
-    plan.tracks = tracks
-    plan.custom_days = [CustomDay(label=c.label, start=c.start, end=c.end, minutes=c.minutes) for c in draft.custom_days]
-
-    old_items = {i.id: i.done for i in await load_items(session, plan.id)}
+    old_done = {i.id: i.done for i in await load_items(session, plan.id)}
     revised = await _revised(session, plan.id)
-    await session.execute(delete(RevisionEntry).where(RevisionEntry.plan_id == plan.id))
-    await session.execute(delete(Item).where(Item.plan_id == plan.id))
-    plan.groups = []
+    await _delete_board(session, plan.id)
+    await session.execute(delete(CustomDay).where(CustomDay.plan_id == plan.id))
+
+    # Tracks: keep the ids the draft carries, delete the rest (groups that used them are already gone).
+    kept_ids = {t.id for t in draft.tracks if t.id}
+    old_tracks = {t.id: t for t in (await session.scalars(select(Track).where(Track.plan_id == plan.id)))}
+    removed = [tid for tid in old_tracks if tid not in kept_ids]
+    if removed:
+        await session.execute(delete(Track).where(Track.id.in_(removed)))
+    track_ids = []
+    for pos, t in enumerate(draft.tracks):
+        tr = old_tracks.get(t.id) if t.id in kept_ids else None
+        if tr is None:
+            tr = Track(id=uuid.uuid4(), plan_id=plan.id)
+            session.add(tr)
+        tr.name, tr.color, tr.target_hours, tr.position = t.name, t.color, t.target_hours, pos
+        track_ids.append(tr.id)
+    session.add_all(CustomDay(plan_id=plan.id, label=c.label, start=c.start, end=c.end, minutes=c.minutes) for c in draft.custom_days)
     await session.flush()
 
-    def add(items: list[ItemDraft], group_id: uuid.UUID, parent: uuid.UUID | None, depth: int) -> None:
-        for pos, d in enumerate(items):
-            iid = d.id if d.id in old_items else uuid.uuid4()
-            leaf_done = old_items.get(d.id, False) if not d.subs else False
-            session.add(Item(id=iid, plan_id=plan.id, group_id=group_id, parent_id=parent, depth=depth, title=d.title,
-                             src=d.src, due=d.due if depth == 0 else None, done=leaf_done, position=pos))
-            add(d.subs, group_id, iid, depth + 1)
-
+    # Groups, then items one depth at a time so every parent row exists before its children.
+    level: list[tuple[ItemDraft, uuid.UUID, uuid.UUID | None]] = []
     for pos, g in enumerate(draft.groups):
-        group = Group(id=uuid.uuid4(), plan_id=plan.id, name=g.name, position=pos,
-                      track_id=tracks[g.track_index].id if g.track_index is not None else None)
-        plan.groups.append(group)
-        await session.flush()
-        add(g.items, group.id, None, 0)
+        gid = uuid.uuid4()
+        session.add(Group(id=gid, plan_id=plan.id, name=g.name, position=pos,
+                          track_id=track_ids[g.track_index] if g.track_index is not None else None))
+        level += [(d, gid, None) for d in g.items]
     await session.flush()
+
+    depth, used = 0, set()
+    while level:
+        nxt = []
+        positions: dict[tuple, int] = {}
+        for d, gid, parent in level:
+            iid = d.id if d.id in old_done and d.id not in used else uuid.uuid4()
+            used.add(iid)
+            pos = positions[(gid, parent)] = positions.get((gid, parent), -1) + 1
+            session.add(Item(id=iid, plan_id=plan.id, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
+                             due=d.due if depth == 0 else None, done=old_done.get(d.id, False) if not d.subs else False,
+                             position=pos))
+            nxt += [(s, gid, iid) for s in d.subs]
+        await session.flush()
+        level, depth = nxt, depth + 1
+
+    for rel in ("tracks", "custom_days", "groups"):
+        session.expire(plan, [rel])
+    await session.refresh(plan, ["tracks", "custom_days", "groups"])
     await reschedule(session, plan, revised)
+    await session.flush()
 
 
 async def to_draft(session: AsyncSession, plan: Plan) -> PlanDraft:

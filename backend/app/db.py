@@ -87,17 +87,22 @@ async def migrate(eng=None) -> None:
 
     from . import models  # noqa: F401  register models
 
-    async with (eng or engine).begin() as conn:
+    eng = eng or engine
+    async with eng.begin() as conn:
         await conn.execute(text("CREATE TABLE IF NOT EXISTS schema_meta (version INTEGER NOT NULL)"))
         version = (await conn.execute(text("SELECT MAX(version) FROM schema_meta"))).scalar()
         if version is None:
             has_v1 = (await conn.execute(text("SELECT name FROM sqlite_master WHERE type='table' AND name='cards'"))).first()
             version = 1 if has_v1 else SCHEMA_VERSION
-        if version < 2:
-            await conn.execute(text("PRAGMA foreign_keys=OFF"))
+    if version < 2:
+        # PRAGMA foreign_keys is ignored inside a transaction, so set it before any write starts one.
+        async with eng.connect() as conn:
+            await conn.exec_driver_sql("PRAGMA foreign_keys=OFF")
             for table in _V1_TABLES:
                 await conn.execute(text(f'DROP TABLE IF EXISTS "{table}"'))
-            await conn.execute(text("PRAGMA foreign_keys=ON"))
+            await conn.commit()
+            await conn.exec_driver_sql("PRAGMA foreign_keys=ON")
+    async with eng.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
         await conn.execute(text("DELETE FROM schema_meta"))
         await conn.execute(text("INSERT INTO schema_meta (version) VALUES (:v)"), {"v": SCHEMA_VERSION})

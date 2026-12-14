@@ -2,10 +2,10 @@ import uuid
 from datetime import date
 
 from fastapi import APIRouter, HTTPException, Query, status
-from sqlalchemy import delete, select
+from sqlalchemy import select
 
 from ..deps import CurrentUser, Session, owned_plan
-from ..models import DayLog, Item, Plan, RevisionEntry
+from ..models import Plan
 from ..schemas.plans import PlanCard, PlanDraft, TemplateCard
 from ..schemas.revision import Schedule
 from ..services import plans as svc
@@ -106,11 +106,10 @@ def _without_ids(draft: PlanDraft) -> PlanDraft:
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_plan(plan_id: uuid.UUID, user: CurrentUser, session: Session):
     plan = await owned_plan(session, plan_id, user)
-    # Child rows are removed explicitly so this works even where SQLite foreign keys are off.
-    for model in (RevisionEntry, Item, DayLog):
-        await session.execute(delete(model).where(model.plan_id == plan.id))
-    await session.delete(plan)
-    if user.active_plan_id == plan.id:
+    pid = plan.id
+    session.expunge(plan)
+    await svc.delete_plan_rows(session, pid)
+    if user.active_plan_id == pid:
         user.active_plan_id = None
     await session.flush()
     await svc.active_plan(session, user)

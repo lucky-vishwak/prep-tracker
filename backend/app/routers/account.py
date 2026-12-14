@@ -1,11 +1,12 @@
 from fastapi import APIRouter, HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from ..config import get_settings
 from ..deps import CurrentUser, Session
-from ..models import Plan, User
+from ..models import LlmConfig, Plan, User
 from ..schemas.account import Account, DevLogin, GoogleLogin, Preferences, Profile, TokenOut
 from ..security import create_token, verify_google_credential
+from ..services import plans as plans_svc
 from ..services.plans import active_plan
 
 router = APIRouter(prefix="/api", tags=["account"])
@@ -74,7 +75,11 @@ async def update_preferences(body: Preferences, user: CurrentUser, session: Sess
 
 @router.delete("/account", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(user: CurrentUser, session: Session):
-    for plan in await session.scalars(select(Plan).where(Plan.user_id == user.id)):
-        await session.delete(plan)
-    await session.delete(user)
+    uid = user.id
+    plan_ids = list(await session.scalars(select(Plan.id).where(Plan.user_id == uid)))
+    session.expunge_all()
+    for pid in plan_ids:
+        await plans_svc.delete_plan_rows(session, pid)
+    await session.execute(delete(LlmConfig).where(LlmConfig.user_id == uid))
+    await session.execute(delete(User).where(User.id == uid))
     await session.commit()
