@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import time
 import uuid
@@ -18,6 +19,8 @@ from . import llm_catalog
 
 # Tests swap this for an httpx.MockTransport.
 TRANSPORT: httpx.AsyncBaseTransport | None = None
+
+log = logging.getLogger(__name__)
 
 CHAT_URL = {
     "groq": "https://api.groq.com/openai/v1",
@@ -170,12 +173,23 @@ def _retry_after(r: httpx.Response) -> float | None:
     return None
 
 
+def _message(j) -> str:
+    """The human message in a provider's error body, whatever its shape: {"error": {"message"}}, {"message"},
+    {"detail"}, a plain string, or (Gemini's OpenAI-compatible endpoint) a list of those."""
+    if isinstance(j, list):
+        return next((m for m in map(_message, j) if m), "")
+    if isinstance(j, dict):
+        for k in ("error", "message", "detail", "msg"):
+            if j.get(k):
+                return _message(j[k])
+        return ""
+    return str(j) if j is not None else ""
+
+
 def _fail(r: httpx.Response) -> LlmError:
     body = r.text[:600]
     try:
-        j = r.json()
-        msg = (j.get("error") or {}).get("message") if isinstance(j.get("error"), dict) else j.get("message") or j.get("error")
-        body = str(msg or body)[:600]
+        body = (_message(r.json()) or body)[:600]
     except ValueError:
         pass
     if r.status_code == 429 or (r.status_code == 403 and _DAILY_WORDS.search(body)):
@@ -190,7 +204,18 @@ def _fail(r: httpx.Response) -> LlmError:
 
 
 async def chat(t: Target, messages: list[dict], *, json_mode: bool = True, max_tokens: int = 4096, timeout: float = 30) -> str:
-    """One chat completion. Returns the text; raises LlmError with a routing reason."""
+    """One chat completion. Returns the text; raises LlmError with a routing reason, and only LlmError:
+    anything unexpected becomes an error the routing can fall back from, never a crash."""
+    try:
+        return await _chat(t, messages, json_mode=json_mode, max_tokens=max_tokens, timeout=timeout)
+    except LlmError:
+        raise
+    except Exception as exc:
+        log.exception("Unexpected failure calling %s", t.display)
+        raise LlmError(ERROR, f"Unexpected reply from {t.display} ({type(exc).__name__})") from exc
+
+
+async def _chat(t: Target, messages: list[dict], *, json_mode: bool, max_tokens: int, timeout: float) -> str:
     if t.spec.get("kind") != "chat":
         raise LlmError(ERROR, f"{t.display} can't write text")
     base = CHAT_URL[t.provider]
@@ -220,11 +245,15 @@ async def chat(t: Target, messages: list[dict], *, json_mode: bool = True, max_t
         raise _fail(r)
     try:
         j = r.json()
+    except ValueError as exc:
+        # Not an API reply at all (a proxy or captive page): an error, not the model's bad output.
+        raise LlmError(ERROR, f"{t.display} didn't reply with JSON: {r.text[:120]}") from exc
+    try:
         if t.provider == "cohere":
             text = "".join(p.get("text", "") for p in j["message"]["content"])
         else:
             text = j["choices"][0]["message"].get("content") or ""
-    except (ValueError, KeyError, IndexError, TypeError) as exc:
+    except (KeyError, IndexError, TypeError, AttributeError) as exc:
         raise LlmError(BAD, "The answer was empty or malformed") from exc
     if not text.strip():
         raise LlmError(BAD, "The answer was empty")
@@ -258,8 +287,11 @@ async def list_models(t: Target) -> list[str]:
         r = await c.get(url, headers=_headers(t))
     if r.status_code >= 400:
         raise _fail(r)
-    j = r.json()
-    rows = j.get("data") or j.get("models") or []
+    try:
+        j = r.json()
+    except ValueError:
+        return []
+    rows = j if isinstance(j, list) else (j.get("data") or j.get("models") or []) if isinstance(j, dict) else []
     ids = [str(m.get("id") or m.get("name") or "") for m in rows if isinstance(m, dict)]
     return [i.removeprefix("models/") for i in ids if i]
 
@@ -307,3 +339,6 @@ async def test(t: Target) -> tuple[str, str, str, float]:
         if e.reason == BAD:
             return "ok", "Works", resolved, time.monotonic() - start
         return "failed", e.message[:300], resolved, 0
+    except Exception as exc:  # a key test reports a failure; it never takes the request down
+        log.exception("Key test for %s failed unexpectedly", t.display)
+        return "failed", f"Unexpected reply from {t.display} ({type(exc).__name__})", resolved, 0

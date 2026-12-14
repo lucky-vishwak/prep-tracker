@@ -181,6 +181,23 @@ async def test_llm_config_edits(client, login, fake, monkeypatch):
     r = (await client.post(f"/api/llm/configs/{cfg['id']}/test", headers=h)).json()
     assert r["status"]["state"] == "failed" and "refused" in r["status"]["note"]
 
+    # Gemini's OpenAI-compatible endpoint sends errors as a list; that's a result, not a server error.
+    def gemini_quota(req):
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json=[{"id": "x"}])
+        return httpx.Response(429, json=[{"error": {"code": 429, "message": "You exceeded your current quota", "status": "RESOURCE_EXHAUSTED"}}])
+
+    monkeypatch.setattr(llm_client, "TRANSPORT", httpx.MockTransport(gemini_quota))
+    gem = await _key(client, h, "gemini", "Gemini Flash", "gem")
+    r = await client.post(f"/api/llm/configs/{gem['id']}/test", headers=h)
+    assert r.status_code == 200 and r.json()["status"]["note"] == "Key works · daily limit reached"
+
+    # Anything stranger still answers 200 with a failed test.
+    monkeypatch.setattr(llm_client, "TRANSPORT", httpx.MockTransport(lambda req: httpx.Response(200, text="<html>captive portal</html>")))
+    r = await client.post(f"/api/llm/configs/{gem['id']}/test", headers=h)
+    assert r.status_code == 200 and r.json()["status"]["state"] == "failed"
+    await client.delete(f"/api/llm/configs/{gem['id']}", headers=h)
+
     other = await login("b@x.com")
     assert (await client.post(f"/api/llm/configs/{cfg['id']}/test", headers=other)).status_code == 404
     assert (await client.delete(f"/api/llm/configs/{cfg['id']}", headers=h)).status_code == 204

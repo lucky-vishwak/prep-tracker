@@ -35,6 +35,24 @@ def test_provider_errors_are_classified(status, message, reason, starts):
     assert e.reason == reason and e.message.startswith(starts)
 
 
+@pytest.mark.parametrize("body", [
+    [{"error": {"code": 429, "message": "You exceeded your current quota", "status": "RESOURCE_EXHAUSTED"}}],  # Gemini
+    {"error": "You exceeded your current quota"},
+    {"message": "You exceeded your current quota"},
+    {"detail": {"message": "You exceeded your current quota"}},
+    "You exceeded your current quota",
+])
+def test_provider_error_bodies_of_any_shape(body):
+    e = llm_client._fail(httpx.Response(429, json=body))
+    assert e.reason == "daily" and e.message == "Daily limit reached (429): You exceeded your current quota"
+
+
+def test_odd_error_bodies_never_crash():
+    for body in ([], {}, [1, 2], None, 42, {"error": None}):
+        assert llm_client._fail(httpx.Response(500, json=body)).reason == "error"
+    assert llm_client._fail(httpx.Response(502, text="<html>Bad gateway</html>")).message == "502: <html>Bad gateway</html>"
+
+
 def test_retry_after_header():
     assert llm_client._fail(_resp(429, "slow down", {"retry-after": "7"})).retry_after == 7
 
