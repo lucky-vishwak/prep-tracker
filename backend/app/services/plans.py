@@ -7,7 +7,7 @@ from datetime import date
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import CustomDay, DayLog, Group, Item, Plan, RevisionEntry, Track, User
@@ -110,14 +110,26 @@ async def reschedule(session: AsyncSession, plan: Plan, revised: dict | None = N
     done = revised if revised is not None else await _revised(session, plan.id)
     await session.execute(delete(RevisionEntry).where(RevisionEntry.plan_id == plan.id))
     result = revision.build(plan, plan.revision_weekdays, topics, revision_hours(plan.tracks))
-    session.add_all(
-        RevisionEntry(plan_id=plan.id, item_id=p.topic.key, day=day, pass_no=p.pass_no, kind=p.kind, minutes=p.minutes,
-                      done_on=done.get((p.topic.key, p.pass_no)))
+    await _insert_rows(session, RevisionEntry, [
+        dict(id=uuid.uuid4(), plan_id=plan.id, item_id=p.topic.key, day=day, pass_no=p.pass_no, kind=p.kind,
+             minutes=p.minutes, done_on=done.get((p.topic.key, p.pass_no)))
         for day, planned in result.by_day.items() for p in planned
-    )
+    ])
 
 
 # ---------- drafts <-> database ----------
+_ROWS_PER_INSERT = 200
+
+
+async def _insert_rows(session: AsyncSession, model, rows: list[dict]) -> None:
+    """Insert many rows with a few multi-row INSERT statements instead of one round trip per row.
+
+    On Turso every statement is a network round trip. Row-by-row inserts kept a plan save's write
+    transaction open for a minute from the API host, and Turso rolls back a long write transaction
+    when another connection wants to write, so later rows failed their foreign keys.
+    """
+    for i in range(0, len(rows), _ROWS_PER_INSERT):
+        await session.execute(insert(model).values(rows[i:i + _ROWS_PER_INSERT]))
 async def _delete_board(session: AsyncSession, plan_id: uuid.UUID) -> None:
     """Delete revision entries, items (deepest first) and groups with plain SQL in child-to-parent order.
 
@@ -142,7 +154,7 @@ async def delete_plan_rows(session: AsyncSession, plan_id: uuid.UUID) -> None:
 async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> None:
     """Replace a plan's settings and board with `draft`. Items keep their ids and done state when the draft carries them.
 
-    Writes go parent before child, one level per flush: tracks, then groups, then items depth by depth,
+    Writes go parent before child, in a few multi-row INSERTs: tracks, then groups, then items depth by depth,
     then revision entries.
     """
     plan.name, plan.start, plan.end = draft.name, draft.start, draft.end
@@ -161,39 +173,47 @@ async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> Non
     removed = [tid for tid in old_tracks if tid not in kept_ids]
     if removed:
         await session.execute(delete(Track).where(Track.id.in_(removed)))
-    track_ids = []
+    track_ids, new_tracks = [], []
     for pos, t in enumerate(draft.tracks):
         tr = old_tracks.get(t.id) if t.id in kept_ids else None
+        values = dict(name=t.name, color=t.color, target_hours=t.target_hours, position=pos)
         if tr is None:
-            tr = Track(id=uuid.uuid4(), plan_id=plan.id)
-            session.add(tr)
-        tr.name, tr.color, tr.target_hours, tr.position = t.name, t.color, t.target_hours, pos
-        track_ids.append(tr.id)
-    session.add_all(CustomDay(plan_id=plan.id, label=c.label, start=c.start, end=c.end, minutes=c.minutes) for c in draft.custom_days)
+            tid = uuid.uuid4()
+            new_tracks.append(dict(id=tid, plan_id=plan.id, **values))
+        else:
+            tid = tr.id
+            for k, v in values.items():
+                setattr(tr, k, v)
+        track_ids.append(tid)
     await session.flush()
+    await _insert_rows(session, Track, new_tracks)
+    await _insert_rows(session, CustomDay, [
+        dict(id=uuid.uuid4(), plan_id=plan.id, label=c.label, start=c.start, end=c.end, minutes=c.minutes)
+        for c in draft.custom_days])
 
     # Groups, then items one depth at a time so every parent row exists before its children.
     level: list[tuple[ItemDraft, uuid.UUID, uuid.UUID | None]] = []
+    groups = []
     for pos, g in enumerate(draft.groups):
         gid = uuid.uuid4()
-        session.add(Group(id=gid, plan_id=plan.id, name=g.name, position=pos,
-                          track_id=track_ids[g.track_index] if g.track_index is not None else None))
+        groups.append(dict(id=gid, plan_id=plan.id, name=g.name, position=pos,
+                           track_id=track_ids[g.track_index] if g.track_index is not None else None))
         level += [(d, gid, None) for d in g.items]
-    await session.flush()
+    await _insert_rows(session, Group, groups)
 
     depth, used = 0, set()
     while level:
-        nxt = []
+        nxt, rows = [], []
         positions: dict[tuple, int] = {}
         for d, gid, parent in level:
             iid = d.id if d.id in old_done and d.id not in used else uuid.uuid4()
             used.add(iid)
             pos = positions[(gid, parent)] = positions.get((gid, parent), -1) + 1
-            session.add(Item(id=iid, plan_id=plan.id, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
+            rows.append(dict(id=iid, plan_id=plan.id, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
                              due=d.due if depth == 0 else None, done=old_done.get(d.id, False) if not d.subs else False,
                              position=pos))
             nxt += [(s, gid, iid) for s in d.subs]
-        await session.flush()
+        await _insert_rows(session, Item, rows)
         level, depth = nxt, depth + 1
 
     for rel in ("tracks", "custom_days", "groups"):
