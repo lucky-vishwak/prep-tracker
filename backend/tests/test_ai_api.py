@@ -192,6 +192,16 @@ async def test_llm_config_edits(client, login, fake, monkeypatch):
     r = await client.post(f"/api/llm/configs/{gem['id']}/test", headers=h)
     assert r.status_code == 200 and r.json()["status"]["note"] == "Key works · daily limit reached"
 
+    # An overloaded model (Gemini's 503 "high demand") isn't a bad key.
+    def busy(req):
+        if req.url.path.endswith("/models"):
+            return httpx.Response(200, json={"data": [{"id": "models/gemini-flash-latest"}]})
+        return httpx.Response(503, json=[{"error": {"code": 503, "message": "This model is currently experiencing high demand.", "status": "UNAVAILABLE"}}])
+
+    monkeypatch.setattr(llm_client, "TRANSPORT", httpx.MockTransport(busy))
+    st = (await client.post(f"/api/llm/configs/{gem['id']}/test", headers=h)).json()["status"]
+    assert (st["state"], st["note"]) == ("limit", "Key works · model busy right now, try again later")
+
     # Anything stranger still answers 200 with a failed test.
     monkeypatch.setattr(llm_client, "TRANSPORT", httpx.MockTransport(lambda req: httpx.Response(200, text="<html>captive portal</html>")))
     r = await client.post(f"/api/llm/configs/{gem['id']}/test", headers=h)

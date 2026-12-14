@@ -28,7 +28,9 @@ def _resp(status: int, message: str, headers: dict | None = None) -> httpx.Respo
     (401, "Invalid API key", "error", "The key was refused"),
     (403, "Forbidden", "error", "The key was refused"),
     (404, "model not found", "error", "Model not found"),
-    (500, "boom", "error", "500"),
+    (500, "boom", "error", "Busy (500)"),
+    (503, "This model is currently experiencing high demand.", "error", "Busy (503)"),
+    (400, "bad request", "error", "400"),
 ])
 def test_provider_errors_are_classified(status, message, reason, starts):
     e = llm_client._fail(_resp(status, message))
@@ -50,7 +52,7 @@ def test_provider_error_bodies_of_any_shape(body):
 def test_odd_error_bodies_never_crash():
     for body in ([], {}, [1, 2], None, 42, {"error": None}):
         assert llm_client._fail(httpx.Response(500, json=body)).reason == "error"
-    assert llm_client._fail(httpx.Response(502, text="<html>Bad gateway</html>")).message == "502: <html>Bad gateway</html>"
+    assert llm_client._fail(httpx.Response(502, text="<html>Bad gateway</html>")).message == "Busy (502): <html>Bad gateway</html>"
 
 
 def test_retry_after_header():

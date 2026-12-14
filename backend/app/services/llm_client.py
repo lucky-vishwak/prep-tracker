@@ -200,6 +200,8 @@ def _fail(r: httpx.Response) -> LlmError:
         return LlmError(ERROR, f"The key was refused ({r.status_code}): {body}")
     if r.status_code == 404:
         return LlmError(ERROR, f"Model not found ({r.status_code}): {body}")
+    if r.status_code in (500, 502, 503, 504):
+        return LlmError(ERROR, f"Busy ({r.status_code}): {body}", _retry_after(r))
     return LlmError(ERROR, f"{r.status_code}: {body}")
 
 
@@ -315,9 +317,11 @@ async def test(t: Target) -> tuple[str, str, str, float]:
     """Try the key. Returns (state ok|limit|failed, note, resolved model id, seconds)."""
     start = time.monotonic()
     resolved = t.api_model
+    listed = False  # the provider accepted the key when it listed its models
     try:
         try:
             resolved = resolve(t, await list_models(t))
+            listed = True
         except LlmError as e:
             if e.reason in (RATE, DAILY):
                 note = "Key works · daily limit reached" if e.reason == DAILY else "Key works · rate limited right now"
@@ -338,6 +342,9 @@ async def test(t: Target) -> tuple[str, str, str, float]:
             return "limit", "Key works · rate limited right now", resolved, 0
         if e.reason == BAD:
             return "ok", "Works", resolved, time.monotonic() - start
+        if listed and (e.reason == TIMEOUT or e.message.startswith("Busy")):
+            # The provider's servers are overloaded, not the key: say so instead of "Failed".
+            return "limit", "Key works · model busy right now, try again later", resolved, 0
         return "failed", e.message[:300], resolved, 0
     except Exception as exc:  # a key test reports a failure; it never takes the request down
         log.exception("Key test for %s failed unexpectedly", t.display)
