@@ -15,3 +15,5 @@ frontend/.angular/
 .DS_Store
 .vscode/
 .idea/
+frontend/coverage/
+.coverage

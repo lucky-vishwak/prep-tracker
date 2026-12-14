@@ -621,8 +621,13 @@ class Pipeline:
             limit, per = llm_client.limit_of(t)
             used = st.used if st else 0
             until = llm_client.blocked_until(st) or llm_client.next_reset(cfg.provider)
-            why = (f"{used:,} of {limit:,} requests used {per}" if limit and a["outcome"] in ("daily", "skipped")
-                   else a.get("message", "")[:160])
+            spent = a["outcome"] == "daily" or (a["outcome"] == "skipped" and used >= limit)
+            if limit and spent:
+                why = f"{used:,} of {limit:,} requests used {per}"
+            elif a["outcome"] == "skipped":
+                why = "Paused after hitting its per-minute limit"
+            else:
+                why = a.get("message", "")[:160]
             exhausted.append({"name": t.display, "color": t.color, "why": why, "reset": until.isoformat(), "outcome": a["outcome"]})
             resets.append(until)
         kept = sum(1 for s in self.run.sources.values() if s.get("topics"))
@@ -825,12 +830,15 @@ async def recover() -> None:
         launch(rid)
 
 
+TICK = 60  # seconds between scheduler checks
+
+
 async def scheduler(stop_event: asyncio.Event) -> None:
     """Every minute, resume runs whose "finish when the limit resets" time has come. The first check waits a minute,
     so start-up (migrations, `recover`) has the database to itself."""
     while not stop_event.is_set():
         try:
-            await asyncio.wait_for(stop_event.wait(), timeout=60)
+            await asyncio.wait_for(stop_event.wait(), timeout=TICK)
             return
         except TimeoutError:
             pass

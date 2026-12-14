@@ -3,9 +3,8 @@ import asyncio
 import json
 
 import httpx
-import pytest
 
-from app.services import ai_tools, llm_client, routing
+from app.services import ai_tools, routing
 
 PAGE = """<html><head><title>Striver's A2Z DSA Sheet</title></head><body>
 <h1>Striver's A2Z DSA Course</h1><h2>Step 3: Arrays</h2><p>Two sum. Kadane's algorithm. Majority element.</p>
@@ -44,6 +43,7 @@ class Fake:
     def __init__(self):
         self.limits: dict[str, str] = {}
         self.calls: list[str] = []
+        self.fetched: list[str] = []
 
     def __call__(self, req: httpx.Request) -> httpx.Response:
         host, url = req.url.host, str(req.url)
@@ -55,6 +55,8 @@ class Fake:
                 return httpx.Response(429, json={"error": {"message": msg}})
             system = json.loads(req.content)["messages"][0]["content"]
             return httpx.Response(200, json={"choices": [{"message": {"content": json.dumps(answer_for(system))}}]})
+        if req.method == "GET":
+            self.fetched.append(host)
         if url.endswith("/models"):
             return httpx.Response(200, json={"data": [{"id": "openai/gpt-oss-120b"}, {"id": "gemini-flash-latest"}]})
         if "duckduckgo" in host:
@@ -64,16 +66,6 @@ class Fake:
         if "leetcode" in host:
             return httpx.Response(200, text=SIGN_IN)
         return httpx.Response(200, text=PAGE, headers={"content-type": "text/html"})
-
-
-@pytest.fixture
-def fake(monkeypatch):
-    f = Fake()
-    t = httpx.MockTransport(f)
-    monkeypatch.setattr(llm_client, "TRANSPORT", t)
-    monkeypatch.setattr(ai_tools, "TRANSPORT", t)
-    routing._SPREAD.clear()
-    return f
 
 
 async def _key(client, h, provider="groq", model="gpt-oss-120b", name="k"):

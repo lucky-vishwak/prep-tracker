@@ -15,3 +15,13 @@ select = ["E", "F", "W", "I", "B", "UP"]
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.coverage.run]
+source = ["app"]
+# SQLAlchemy's async engine runs ORM code in greenlets; without this, that code shows as never run.
+concurrency = ["greenlet", "thread"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 90

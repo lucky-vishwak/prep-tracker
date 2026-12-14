@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Runs the same checks as CI before every `git push`. Enable once per clone:
+#   git config core.hooksPath .githooks
+# Skip in an emergency with `git push --no-verify` (CI still runs, and Render won't deploy a failing commit).
+set -euo pipefail
+root="$(git rev-parse --show-toplevel)"
+fail() { printf '\n\033[31mpre-push: %s\033[0m\n' "$1" >&2; exit 1; }
+step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
+
+# ---------- backend ----------
+if ! command -v uv >/dev/null 2>&1; then
+  fail "uv is needed for the backend checks: https://docs.astral.sh/uv/ (or push with --no-verify)"
+fi
+cd "$root/backend"
+# Never point the tests at a real Turso database: they drop every table.
+unset TURSO_DATABASE_URL TURSO_AUTH_TOKEN TEST_TURSO_URL
+run() { uv run --quiet --no-project --python 3.13 --with-requirements requirements-dev.txt "$@"; }
+
+step "Backend lint"
+uvx --quiet ruff check app tests || fail "ruff found problems (uvx ruff check --fix app tests)"
+step "Backend tests (also checks requirements.txt has every package the app imports)"
+run python -m pytest -q --cov --cov-report= || fail "backend tests failed"
+
+# ---------- frontend ----------
+cd "$root/frontend"
+if ! command -v npx >/dev/null 2>&1; then
+  printf '\n\033[33mpre-push: Node.js not found, skipping frontend tests and build (CI will run them). Install Node 22 to run them here.\033[0m\n'
+  exit 0
+fi
+[ -d node_modules ] || npm ci
+step "Frontend unit tests"
+npm run --silent test:ci || fail "frontend tests failed"
+step "Frontend production build"
+npx ng build --configuration production >/dev/null || fail "frontend build failed (npx ng build --configuration production)"
+
+printf '\n\033[32mpre-push: all checks passed\033[0m\n'

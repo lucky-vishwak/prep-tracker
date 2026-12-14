@@ -119,7 +119,7 @@ async def answer(run_id: uuid.UUID, body: AnswerIn, user: CurrentUser, session: 
     if step is None or step.get("state") != "ask":
         raise HTTPException(status.HTTP_409_CONFLICT, "That step isn't waiting for you")
     if body.action == "paste" and not body.text.strip():
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Paste at least one line")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Paste at least one line")
     url = step.get("url", "")
     r.sources = dict(r.sources) | {url: dict(r.sources.get(url) or {}) | {"answer": {"action": body.action, "text": body.text}}}
     await session.commit()
@@ -157,7 +157,7 @@ async def schedule(run_id: uuid.UUID, user: CurrentUser, session: Session):
     """Finish automatically when the first model's limit resets."""
     r = await _owned(session, run_id, user)
     reset = (r.failure or {}).get("reset")
-    if r.status != "error" or not reset:
+    if r.status != "error" or (r.failure or {}).get("kind") != "limits" or not reset:
         raise HTTPException(status.HTTP_409_CONFLICT, "Only a run that ran out of requests can wait for a reset")
     r.status, r.resume_at = "scheduled", datetime.fromisoformat(reset).astimezone(UTC)
     await session.commit()

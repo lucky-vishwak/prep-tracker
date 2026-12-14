@@ -37,3 +37,20 @@ def login(client):
         return {"Authorization": f"Bearer {r.json()['access_token']}"}
 
     return _login
+
+
+@pytest.fixture
+def fake(monkeypatch):
+    """Every LLM provider and web page answered by tests.test_ai.Fake instead of the network."""
+    import httpx
+
+    from app.services import ai_tools, llm_client, routing
+
+    from .test_ai import Fake
+
+    f = Fake()
+    t = httpx.MockTransport(f)
+    monkeypatch.setattr(llm_client, "TRANSPORT", t)
+    monkeypatch.setattr(ai_tools, "TRANSPORT", t)
+    routing._SPREAD.clear()
+    return f

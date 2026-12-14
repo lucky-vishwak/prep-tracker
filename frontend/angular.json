@@ -110,6 +110,7 @@
               "zone.js",
               "zone.js/testing"
             ],
+            "karmaConfig": "karma.conf.cjs",
             "tsConfig": "tsconfig.spec.json",
             "assets": [
               {

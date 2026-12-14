@@ -54,7 +54,25 @@ npx ng serve                    # http://localhost:4200
 
 Open http://localhost:4200 and click **Continue without Google**, then **Use this plan** to load the GenAI starter plan.
 
-Tests: `cd backend && pytest -q`. To run them through the libSQL driver that Turso uses, run `TEST_TURSO_URL=t.db pytest -q`.
+## Tests
+
+The same checks run in three places:
+
+- **Before every push**, from a git hook. Turn it on once per clone with `git config core.hooksPath .githooks`. It needs [uv](https://docs.astral.sh/uv/) for the backend checks, and Node 22 for the frontend ones; without Node, the frontend checks are left to CI. In an emergency, `git push --no-verify` skips it.
+- **In GitHub Actions** (`.github/workflows/ci.yml`) on every push and pull request.
+- **Before every deploy.** Render deploys `main` only after CI passes (`autoDeployTrigger: checksPass`).
+
+| Check | Run it yourself |
+| --- | --- |
+| Backend lint | `cd backend && uvx ruff check app tests` |
+| Backend tests and coverage (fails below 90%) | `cd backend && pytest -q --cov` |
+| The same tests through the libSQL driver that Turso uses | `cd backend && TEST_TURSO_URL=t.db pytest -q` |
+| Every package the app imports is in `requirements.txt`, not just `requirements-dev.txt` | part of the backend tests |
+| The production Docker image starts and answers `/api/health` | CI only (`backend-image` job) |
+| Frontend unit tests (headless Chrome) | `cd frontend && npm run test:ci` |
+| Frontend production build | `cd frontend && npx ng build --configuration production` |
+
+The backend tests fake every LLM provider and web page, so they need no keys or network. They use a local SQLite file. Never point `TEST_TURSO_URL` at a real Turso database: the tests drop every table.
 
 ## Connect Turso
 

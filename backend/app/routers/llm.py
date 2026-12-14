@@ -32,7 +32,7 @@ def _clean(body: LlmIn) -> dict[str, str]:
     try:
         return llm_catalog.validate(body.provider, body.model, body.extras)
     except ValueError as exc:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, str(exc)) from exc
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(exc)) from exc
 
 
 @router.get("/providers")
@@ -55,7 +55,7 @@ async def create_config(body: LlmIn, user: CurrentUser, session: Session):
     extras = _clean(body)
     key = body.api_key.strip()
     if len(key) < 8:
-        raise HTTPException(status.HTTP_422_UNPROCESSABLE_ENTITY, "Paste the full API key")
+        raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "Paste the full API key")
     cfg = LlmConfig(user_id=user.id, name=body.name.strip(), provider=body.provider, model=body.model, extras=extras,
                     key_cipher=encrypt(key), key_last4=key[-4:])
     session.add(cfg)
@@ -87,6 +87,7 @@ async def delete_config(config_id: uuid.UUID, user: CurrentUser, session: Sessio
     st = await session.get(LlmStatus, cfg.id)
     if st is not None:
         await session.delete(st)
+        await session.flush()  # status row first: the unit of work doesn't order unrelated deletes
     await session.delete(cfg)
     await session.commit()
 

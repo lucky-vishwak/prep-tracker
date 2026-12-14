@@ -465,7 +465,7 @@ export class ModelRouting implements OnInit {
       const secs = tested.ms != null ? `${(tested.ms / 1000).toFixed(1)} s` : '';
       if (tested.outcome === 'ok') { test = `Answered in ${secs}`; testColor = '#0b6b51'; border = '#0f8a68'; }
       else if (tested.outcome === 'skipped') { test = 'Skipped: out of requests'; border = '#c3cad0'; }
-      else { test = `${this.reason(tested.outcome)}${secs ? ' after ' + secs : ''}${tested.message ? ': ' + tested.message : ''}`; border = '#c3cad0'; }
+      else { test = `${(tested.message || this.reason(tested.outcome)).slice(0, 140)}${secs ? ' · ' + secs : ''}`; border = '#c3cad0'; }
     }
     return {
       model: c?.display ?? 'Deleted key', color: c?.color ?? '#69727b', pct, out, warn, inTest,
