@@ -10,6 +10,7 @@ import { Session } from '../../core/session';
 import { SideDrawer } from '../../shared/side-drawer';
 import { passLabel } from '../../shared/pass-label';
 import { ItemEditor } from './wizard/item-editor';
+import { GapFix, gapFixes } from './wizard/time-gap';
 import {
   WGroup, WPlan, availableMinutes, blankPlan, countItems, fromDraft, newCustom, newGroup, newItem, newTrack, planDays, stepError, toDraft,
 } from './wizard/model';
@@ -82,10 +83,29 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
                 <div class="bar">
                   @for (t of p.tracks; track t.key) { <i [style.width.%]="share(t.target_hours)" [style.background]="t.color" [title]="t.name"></i> }
                 </div>
-                <p class="muted" [class.warn]="targetHours() > availableHours()">
-                  @if (targetHours() > availableHours()) { {{ targetHours() - availableHours() }} h more than the plan has. Lower some targets or add time in step 1. }
-                  @else { {{ availableHours() - targetHours() }} h left unassigned. }
-                </p>
+                @if (targetHours() > availableHours()) {
+                  <div class="between gap-row">
+                    <p class="muted warn">{{ targetHours() - availableHours() }} h more than the plan has. Lower some targets or add time in step 1.</p>
+                    @if (fixes().length) {
+                      <button type="button" class="btn out sm" [attr.aria-expanded]="gapOpen()" (click)="gapOpen.set(!gapOpen())">
+                        {{ gapOpen() ? 'Hide suggestions' : 'Fix the time gap' }}
+                      </button>
+                    }
+                  </div>
+                  @if (gapOpen()) {
+                    <ul class="fixes" aria-label="Ways to close the time gap">
+                      @for (f of fixes(); track f.title) {
+                        <li>
+                          <div><b>{{ f.title }}</b><span class="muted">{{ f.detail }}</span></div>
+                          <button type="button" class="btn sm" (click)="applyFix(f)">Apply</button>
+                        </li>
+                      }
+                    </ul>
+                  }
+                } @else {
+                  <p class="muted">{{ availableHours() - targetHours() }} h left unassigned.</p>
+                }
+                @if (fixedNote()) { <p class="muted ok" role="status">{{ fixedNote() }}</p> }
               </div>
             </div>
           }
@@ -199,6 +219,12 @@ const STEPS = ['Plan and time', 'Tracks', 'Board items', 'Revision'];
     .fit{display:grid;gap:10px;background:var(--soft)}
     .fit .bar>i{border-radius:0}
     .warn{color:var(--red-ink);font-weight:600}
+    .gap-row{align-items:center}
+    .gap-row p{margin:0;flex:1 1 260px}
+    .ok{color:var(--ok);font-weight:600;margin:0}
+    .fixes{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+    .fixes li{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--surface)}
+    .fixes li div{display:grid;gap:2px;min-width:0}
     .num{font-variant-numeric:tabular-nums;white-space:nowrap}
     .group{border:1px solid var(--line);border-radius:10px;padding:8px 10px}
     .group.off{background:var(--soft)}
@@ -255,6 +281,9 @@ export class PlanWizard implements OnInit, OnDestroy {
       return { items: a.items + c.items, subs: a.subs + c.subs };
     }, { items: 0, subs: 0 });
   });
+  readonly gapOpen = signal(false);
+  readonly fixedNote = signal('');
+  readonly fixes = computed(() => { this.version(); const p = this.plan(); return p ? gapFixes(p) : []; });
   readonly shownDays = computed(() => { const d = this.preview()?.days ?? []; return this.showAll() ? d : d.slice(0, 5); });
 
   readonly newCustom = newCustom;
@@ -280,6 +309,7 @@ export class PlanWizard implements OnInit, OnDestroy {
   touch() {
     this.version.update(v => v + 1);
     this.error.set('');
+    this.fixedNote.set('');
     if (this.step() === 3) this.schedulePreview();
   }
 
@@ -307,6 +337,15 @@ export class PlanWizard implements OnInit, OnDestroy {
   share(h: number) {
     const total = Math.max(this.targetHours(), this.availableHours());
     return total ? ((+h || 0) / total) * 100 : 0;
+  }
+
+  applyFix(f: GapFix) {
+    const p = this.plan();
+    if (!p) return;
+    f.apply(p);
+    this.gapOpen.set(false);
+    this.touch();
+    this.fixedNote.set(`Applied: ${f.detail}.`);
   }
 
   groupCount(g: WGroup) { this.version(); const c = countItems(g.items); return `${c.items} · ${c.subs}`; }
