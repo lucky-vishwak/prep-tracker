@@ -5,7 +5,7 @@ from fastapi import APIRouter, HTTPException, Query, status
 from sqlalchemy import select
 
 from ..deps import CurrentUser, Session, owned_plan
-from ..models import Plan
+from ..models import Plan, User
 from ..schemas.plans import PlanCard, PlanDraft, TemplateCard
 from ..schemas.revision import Schedule
 from ..services import plans as svc
@@ -42,15 +42,19 @@ async def list_plans(user: CurrentUser, session: Session, today: date | None = T
     return sorted(cards, key=lambda c: not c.active)
 
 
+async def _card(session, user: User, plan_id: uuid.UUID, today: date | None) -> PlanCard:
+    """The card of a plan just written by a script: reload the expired user and plan first."""
+    await session.refresh(user)
+    plan = await session.get(Plan, plan_id, populate_existing=True)
+    card = await svc.plan_card(session, plan, user, today or date.today())
+    await session.commit()
+    return card
+
+
 @router.post("/plans", response_model=PlanCard, status_code=status.HTTP_201_CREATED)
 async def create_plan(draft: PlanDraft, user: CurrentUser, session: Session, today: date | None = Today):
-    plan = Plan(user_id=user.id, name=draft.name, start=draft.start, end=draft.end, tracks=[], custom_days=[], groups=[])
-    session.add(plan)
-    await session.flush()
-    await svc.save_draft(session, plan, draft)
-    user.active_plan_id = plan.id  # a new plan becomes the active one
-    await session.commit()
-    return await svc.plan_card(session, plan, user, today or date.today())
+    pid = await svc.save_draft(session, user, draft, activate=True)  # a new plan becomes the active one
+    return await _card(session, user, pid, today)
 
 
 @router.get("/plans/{plan_id}/draft", response_model=PlanDraft)
@@ -61,9 +65,8 @@ async def get_draft(plan_id: uuid.UUID, user: CurrentUser, session: Session):
 @router.put("/plans/{plan_id}", response_model=PlanCard)
 async def update_plan(plan_id: uuid.UUID, draft: PlanDraft, user: CurrentUser, session: Session, today: date | None = Today):
     plan = await owned_plan(session, plan_id, user)
-    await svc.save_draft(session, plan, draft)
-    await session.commit()
-    return await svc.plan_card(session, plan, user, today or date.today())
+    await svc.save_draft(session, user, draft, plan)
+    return await _card(session, user, plan_id, today)
 
 
 @router.post("/plans/{plan_id}/activate", response_model=PlanCard)
@@ -79,12 +82,8 @@ async def duplicate_plan(plan_id: uuid.UUID, user: CurrentUser, session: Session
     draft = await svc.to_draft(session, await owned_plan(session, plan_id, user))
     draft = _without_ids(draft)
     draft.name = f"{draft.name} (copy)"[:200]
-    copy = Plan(user_id=user.id, name=draft.name, start=draft.start, end=draft.end, tracks=[], custom_days=[], groups=[])
-    session.add(copy)
-    await session.flush()
-    await svc.save_draft(session, copy, draft)
-    await session.commit()
-    return await svc.plan_card(session, copy, user, today or date.today())
+    pid = await svc.save_draft(session, user, draft)
+    return await _card(session, user, pid, today)
 
 
 def _without_ids(draft: PlanDraft) -> PlanDraft:
@@ -106,11 +105,7 @@ def _without_ids(draft: PlanDraft) -> PlanDraft:
 @router.delete("/plans/{plan_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_plan(plan_id: uuid.UUID, user: CurrentUser, session: Session):
     plan = await owned_plan(session, plan_id, user)
-    pid = plan.id
-    session.expunge(plan)
-    await svc.delete_plan_rows(session, pid)
-    if user.active_plan_id == pid:
-        user.active_plan_id = None
-    await session.flush()
+    await svc.delete_plan_rows(session, plan.id, user)
+    await session.refresh(user)
     await svc.active_plan(session, user)
     await session.commit()

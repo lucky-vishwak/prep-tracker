@@ -79,7 +79,7 @@ async def delete_account(user: CurrentUser, session: Session):
     plan_ids = list(await session.scalars(select(Plan.id).where(Plan.user_id == uid)))
     session.expunge_all()
     for pid in plan_ids:
-        await plans_svc.delete_plan_rows(session, pid)
+        await plans_svc.delete_plan_rows(session, pid)  # one atomic script per plan
     await session.execute(delete(LlmConfig).where(LlmConfig.user_id == uid))
     await session.execute(delete(User).where(User.id == uid))
     await session.commit()

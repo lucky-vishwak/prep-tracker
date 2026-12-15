@@ -3,14 +3,14 @@ from __future__ import annotations
 
 import json
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 from functools import lru_cache
 from pathlib import Path
 
-from sqlalchemy import delete, func, insert, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..models import CustomDay, DayLog, Group, Item, Plan, RevisionEntry, Track, User
+from ..models import DayLog, Item, Plan, RevisionEntry, Track, User
 from ..schemas.plans import (
     CustomDayDraft,
     GroupDraft,
@@ -97,110 +97,142 @@ async def _revised(session: AsyncSession, plan_id: uuid.UUID) -> dict[tuple[uuid
     return {(e.item_id, e.pass_no): e.done_on for e in rows}
 
 
-async def reschedule(session: AsyncSession, plan: Plan, revised: dict | None = None) -> None:
-    """Rebuild revision entries, keeping what was already marked revised."""
-    items = await load_items(session, plan.id)
-    forest = build_forest(items)
-    topics = []
-    for g in plan.groups:
-        for node in forest.get(g.id, []):
-            if node.item.due:
-                topics.append(revision.Topic(node.item.id, node.item.title, node.item.due,
-                                             revision.topic_minutes(_is_dsa(plan.tracks, g.track_id), node.count()[1])))
-    done = revised if revised is not None else await _revised(session, plan.id)
-    await session.execute(delete(RevisionEntry).where(RevisionEntry.plan_id == plan.id))
-    result = revision.build(plan, plan.revision_weekdays, topics, revision_hours(plan.tracks))
-    await _insert_rows(session, RevisionEntry, [
-        dict(id=uuid.uuid4(), plan_id=plan.id, item_id=p.topic.key, day=day, pass_no=p.pass_no, kind=p.kind,
-             minutes=p.minutes, done_on=done.get((p.topic.key, p.pass_no)))
-        for day, planned in result.by_day.items() for p in planned
-    ])
-
-
-# ---------- drafts <-> database ----------
+# ---------- writing plans ----------
+# Turso rolls back an interactive write transaction that stays open for more than a few seconds. Saving a big
+# plan took 8-13 s of round trips, so saves failed with FOREIGN KEY errors or, worse, reported success and lost
+# every row. Every plan write is therefore built in memory first and sent as ONE script: BEGIN ... COMMIT in a
+# single request, children deleted before parents and parents inserted before children.
 _ROWS_PER_INSERT = 200
 
 
-async def _insert_rows(session: AsyncSession, model, rows: list[dict]) -> None:
-    """Insert many rows with a few multi-row INSERT statements instead of one round trip per row.
+def _lit(v) -> str:
+    """A value as an SQLite literal, stored the way SQLAlchemy stores it (UUIDs as 32 hex characters)."""
+    if v is None:
+        return "NULL"
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, int | float):
+        return repr(v)
+    if isinstance(v, uuid.UUID):
+        return f"'{v.hex}'"
+    if isinstance(v, datetime):
+        return f"'{v.replace(tzinfo=None).isoformat(sep=' ')}'"
+    if isinstance(v, date):
+        return f"'{v.isoformat()}'"
+    if isinstance(v, list | dict):
+        v = json.dumps(v)
+    return "'" + str(v).replace("'", "''") + "'"
 
-    On Turso every statement is a network round trip. Row-by-row inserts kept a plan save's write
-    transaction open for a minute from the API host, and Turso rolls back a long write transaction
-    when another connection wants to write, so later rows failed their foreign keys.
+
+class _Script:
+    def __init__(self) -> None:
+        self.sql: list[str] = []
+
+    def add(self, sql: str) -> None:
+        self.sql.append(sql)
+
+    def delete(self, table: str, **where) -> None:
+        self.add(f"DELETE FROM {table} WHERE " + " AND ".join(f"{k} = {_lit(v)}" for k, v in where.items()))
+
+    def update(self, table: str, key: uuid.UUID, **values) -> None:
+        self.add(f"UPDATE {table} SET " + ", ".join(f'"{k}" = {_lit(v)}' for k, v in values.items()) + f" WHERE id = {_lit(key)}")
+
+    def insert(self, table: str, rows: list[dict]) -> None:
+        for i in range(0, len(rows), _ROWS_PER_INSERT):
+            chunk = rows[i:i + _ROWS_PER_INSERT]
+            cols = list(chunk[0])
+            values = ",\n".join("(" + ", ".join(_lit(r[c]) for c in cols) + ")" for r in chunk)
+            self.add(f"INSERT INTO {table} (" + ", ".join(f'"{c}"' for c in cols) + f") VALUES\n{values}")
+
+    def delete_board(self, plan_id: uuid.UUID, deepest: int) -> None:
+        self.delete("revision_entries", plan_id=plan_id)
+        for depth in range(deepest, -1, -1):
+            self.delete("items", plan_id=plan_id, depth=depth)
+        self.delete("board_groups", plan_id=plan_id)
+
+    async def run(self, session: AsyncSession) -> None:
+        """Send everything as one atomic script on the session's connection, then forget cached ORM state."""
+        if not self.sql:
+            return
+        conn = await session.connection()
+        driver = (await conn.get_raw_connection()).driver_connection  # aiosqlite.Connection
+        await driver.commit()  # close the read transaction, if any, so the script owns BEGIN/COMMIT
+        await driver.executescript("BEGIN;\n" + ";\n".join(self.sql) + ";\nCOMMIT;")
+        session.expire_all()
+
+
+async def _deepest(session: AsyncSession, plan_id: uuid.UUID) -> int:
+    return (await session.execute(select(func.max(Item.depth)).where(Item.plan_id == plan_id))).scalar() or 0
+
+
+async def delete_plan_rows(session: AsyncSession, plan_id: uuid.UUID, user: User | None = None) -> None:
+    """Remove a plan and everything under it, children first, in one script."""
+    script = _Script()
+    script.delete_board(plan_id, await _deepest(session, plan_id))
+    for table in ("day_logs", "custom_days", "tracks"):
+        script.delete(table, plan_id=plan_id)
+    script.delete("plans", id=plan_id)
+    if user is not None and user.active_plan_id == plan_id:
+        script.update("users", user.id, active_plan_id=None)
+    await script.run(session)
+
+
+async def save_draft(session: AsyncSession, user: User, draft: PlanDraft, plan: Plan | None = None, activate: bool = False) -> uuid.UUID:
+    """Create a plan from `draft` (plan=None) or replace an existing plan's settings and board with it.
+
+    Items keep their ids and done state when the draft carries them, and revisions already marked done are kept.
+    Everything is read first, then written in one atomic script. Returns the plan id.
     """
-    for i in range(0, len(rows), _ROWS_PER_INSERT):
-        await session.execute(insert(model).values(rows[i:i + _ROWS_PER_INSERT]))
-async def _delete_board(session: AsyncSession, plan_id: uuid.UUID) -> None:
-    """Delete revision entries, items (deepest first) and groups with plain SQL in child-to-parent order.
-
-    Nothing here relies on ON DELETE CASCADE / SET NULL or on SQLAlchemy's flush order, which differ
-    between SQLite builds (Turso's server checks each row), so no statement can see a dangling reference.
-    """
-    await session.execute(delete(RevisionEntry).where(RevisionEntry.plan_id == plan_id))
-    deepest = (await session.execute(select(func.max(Item.depth)).where(Item.plan_id == plan_id))).scalar()
-    for depth in range(deepest or 0, -1, -1):
-        await session.execute(delete(Item).where(Item.plan_id == plan_id, Item.depth == depth))
-    await session.execute(delete(Group).where(Group.plan_id == plan_id))
-
-
-async def delete_plan_rows(session: AsyncSession, plan_id: uuid.UUID) -> None:
-    """Remove a plan and everything under it, children first."""
-    await _delete_board(session, plan_id)
-    for model in (DayLog, CustomDay, Track):
-        await session.execute(delete(model).where(model.plan_id == plan_id))
-    await session.execute(delete(Plan).where(Plan.id == plan_id))
-
-
-async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> None:
-    """Replace a plan's settings and board with `draft`. Items keep their ids and done state when the draft carries them.
-
-    Writes go parent before child, in a few multi-row INSERTs: tracks, then groups, then items depth by depth,
-    then revision entries.
-    """
-    plan.name, plan.start, plan.end = draft.name, draft.start, draft.end
-    plan.weekday_minutes, plan.weekend_minutes = draft.weekday_minutes, draft.weekend_minutes
-    plan.revision_weekdays = draft.revision_weekdays
-    await session.flush()
-
-    old_done = {i.id: i.done for i in await load_items(session, plan.id)}
-    revised = await _revised(session, plan.id)
-    await _delete_board(session, plan.id)
-    await session.execute(delete(CustomDay).where(CustomDay.plan_id == plan.id))
+    script = _Script()
+    settings = dict(name=draft.name, start=draft.start, end=draft.end, weekday_minutes=draft.weekday_minutes,
+                    weekend_minutes=draft.weekend_minutes, revision_weekdays=draft.revision_weekdays)
+    if plan is None:
+        pid = uuid.uuid4()
+        script.insert("plans", [dict(id=pid, user_id=user.id, created_at=datetime.now(UTC), **settings)])
+        old_done, revised, old_tracks = {}, {}, {}
+    else:
+        pid = plan.id
+        old_items = await load_items(session, pid)
+        old_done = {i.id: i.done for i in old_items}
+        revised = await _revised(session, pid)
+        old_tracks = {t.id: t for t in await session.scalars(select(Track).where(Track.plan_id == pid))}
+        script.update("plans", pid, **settings)
+        script.delete_board(pid, max((i.depth for i in old_items), default=0))
+        script.delete("custom_days", plan_id=pid)
 
     # Tracks: keep the ids the draft carries, delete the rest (groups that used them are already gone).
-    kept_ids = {t.id for t in draft.tracks if t.id}
-    old_tracks = {t.id: t for t in (await session.scalars(select(Track).where(Track.plan_id == plan.id)))}
-    removed = [tid for tid in old_tracks if tid not in kept_ids]
-    if removed:
-        await session.execute(delete(Track).where(Track.id.in_(removed)))
+    kept = {t.id for t in draft.tracks if t.id and t.id in old_tracks}
+    for tid in old_tracks:
+        if tid not in kept:
+            script.delete("tracks", id=tid)
     track_ids, new_tracks = [], []
     for pos, t in enumerate(draft.tracks):
-        tr = old_tracks.get(t.id) if t.id in kept_ids else None
         values = dict(name=t.name, color=t.color, target_hours=t.target_hours, position=pos)
-        if tr is None:
-            tid = uuid.uuid4()
-            new_tracks.append(dict(id=tid, plan_id=plan.id, **values))
+        if t.id in kept:
+            script.update("tracks", t.id, **values)
+            track_ids.append(t.id)
         else:
-            tid = tr.id
-            for k, v in values.items():
-                setattr(tr, k, v)
-        track_ids.append(tid)
-    await session.flush()
-    await _insert_rows(session, Track, new_tracks)
-    await _insert_rows(session, CustomDay, [
-        dict(id=uuid.uuid4(), plan_id=plan.id, label=c.label, start=c.start, end=c.end, minutes=c.minutes)
-        for c in draft.custom_days])
+            tid = uuid.uuid4()
+            new_tracks.append(dict(id=tid, plan_id=pid, **values))
+            track_ids.append(tid)
+    if new_tracks:
+        script.insert("tracks", new_tracks)
+    if draft.custom_days:
+        script.insert("custom_days", [dict(id=uuid.uuid4(), plan_id=pid, label=c.label, start=c.start, end=c.end, minutes=c.minutes)
+                                      for c in draft.custom_days])
 
     # Groups, then items one depth at a time so every parent row exists before its children.
     level: list[tuple[ItemDraft, uuid.UUID, uuid.UUID | None]] = []
     groups = []
     for pos, g in enumerate(draft.groups):
         gid = uuid.uuid4()
-        groups.append(dict(id=gid, plan_id=plan.id, name=g.name, position=pos,
+        groups.append(dict(id=gid, plan_id=pid, name=g.name, position=pos,
                            track_id=track_ids[g.track_index] if g.track_index is not None else None))
         level += [(d, gid, None) for d in g.items]
-    await _insert_rows(session, Group, groups)
+    if groups:
+        script.insert("board_groups", groups)
 
+    top_ids: dict[int, uuid.UUID] = {}  # id(ItemDraft) -> item id, for the revision schedule
     depth, used = 0, set()
     while level:
         nxt, rows = [], []
@@ -208,19 +240,33 @@ async def save_draft(session: AsyncSession, plan: Plan, draft: PlanDraft) -> Non
         for d, gid, parent in level:
             iid = d.id if d.id in old_done and d.id not in used else uuid.uuid4()
             used.add(iid)
+            if depth == 0:
+                top_ids[id(d)] = iid
             pos = positions[(gid, parent)] = positions.get((gid, parent), -1) + 1
-            rows.append(dict(id=iid, plan_id=plan.id, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
+            rows.append(dict(id=iid, plan_id=pid, group_id=gid, parent_id=parent, depth=depth, title=d.title, src=d.src,
                              due=d.due if depth == 0 else None, done=old_done.get(d.id, False) if not d.subs else False,
                              position=pos, ai=d.ai))
             nxt += [(s, gid, iid) for s in d.subs]
-        await _insert_rows(session, Item, rows)
+        script.insert("items", rows)
         level, depth = nxt, depth + 1
 
-    for rel in ("tracks", "custom_days", "groups"):
-        session.expire(plan, [rel])
-    await session.refresh(plan, ["tracks", "custom_days", "groups"])
-    await reschedule(session, plan, revised)
-    await session.flush()
+    # Revision schedule, worked out from the draft itself.
+    def subs(i: ItemDraft) -> int:
+        return sum(1 + subs(s) for s in i.subs)
+
+    topics = [revision.Topic(top_ids[id(i)], i.title, i.due, revision.topic_minutes(_is_dsa(draft.tracks, g.track_index), subs(i)))
+              for g in draft.groups for i in g.items if i.due]
+    result = revision.build(draft, draft.revision_weekdays, topics, revision_hours(draft.tracks))
+    entries = [dict(id=uuid.uuid4(), plan_id=pid, item_id=p.topic.key, day=day, pass_no=p.pass_no, kind=p.kind,
+                    minutes=p.minutes, done_on=revised.get((p.topic.key, p.pass_no)))
+               for day, planned in result.by_day.items() for p in planned]
+    if entries:
+        script.insert("revision_entries", entries)
+
+    if activate:
+        script.update("users", user.id, active_plan_id=pid)
+    await script.run(session)
+    return pid
 
 
 async def to_draft(session: AsyncSession, plan: Plan) -> PlanDraft:
